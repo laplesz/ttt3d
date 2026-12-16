@@ -1,0 +1,235 @@
+// Точка входу клієнта: вхід, лобі, очікування суперника, гра.
+import { Net } from './net.js';
+import * as ui from './ui-manager.js';
+
+const $ = (sel) => document.querySelector(sel);
+
+const app = {
+  config: null,
+  me: null,
+  net: null,
+  scene: null,
+  state: null,
+  pending: false,   // хід надіслано, чекаємо відповіді сервера
+  mode: null,       // обраний у лобі режим
+};
+
+const MODE_KEY = 'ttt3d.mode';
+function loadMode() {
+  try { return localStorage.getItem(MODE_KEY); } catch { return null; }
+}
+function saveMode(id) {
+  app.mode = id;
+  try { localStorage.setItem(MODE_KEY, id); } catch { /* сховище недоступне — не страшно */ }
+}
+
+const LOGIN_ERRORS = {
+  google_not_configured: 'Вхід через Google не налаштовано на сервері.',
+  bad_state: 'Сеанс входу застарів. Спробуйте ще раз.',
+  oauth_failed: 'Google не підтвердив вхід. Спробуйте ще раз.',
+  access_denied: 'Ви скасували вхід через Google.',
+};
+
+async function api(path, opts) {
+  const res = await fetch(path, { credentials: 'same-origin', ...opts });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json();
+}
+
+// ---------------------------------------------------------------- вхід
+
+async function boot() {
+  app.config = await api('/api/config');
+  const ids = app.config.modes.map((m) => m.id);
+  app.mode = ids.includes(loadMode()) ? loadMode() : app.config.defaultMode;
+  ui.renderModes(app.config.modes, app.mode, saveMode);
+  const params = new URLSearchParams(location.search);
+  if (params.get('error')) {
+    const el = $('#login-error');
+    el.textContent = LOGIN_ERRORS[params.get('error')] || 'Не вдалося увійти. Спробуйте ще раз.';
+    el.hidden = false;
+    history.replaceState(null, '', '/');
+  }
+  const me = await api('/api/me');
+  if (!me) return showLogin();
+  return enter(me);
+}
+
+function showLogin() {
+  $('#login-google').hidden = !app.config.googleEnabled;
+  $('#login-dev').hidden = !app.config.devLogin;
+  $('#login-none').hidden = app.config.googleEnabled || app.config.devLogin;
+  ui.show('login');
+}
+
+$('#login-dev').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('#dev-name').value.trim();
+  const res = await fetch('/auth/dev', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    ui.toast(body.message || 'Не вдалося увійти.', { bad: true });
+    return;
+  }
+  enter(await api('/api/me'));
+});
+
+$('#btn-logout').addEventListener('click', async () => {
+  await fetch('/auth/logout', { method: 'POST' });
+  app.net?.close();
+  app.net = null;
+  showLogin();
+});
+
+async function enter(me) {
+  app.me = me.player;
+  ui.renderProfile(me);
+  ui.show('lobby');
+  connect();
+  refreshLobby();
+}
+
+async function refreshLobby() {
+  const [me, h, l] = await Promise.all([api('/api/me'), api('/api/me/history'), api('/api/leaderboard')]);
+  if (!me) return showLogin();
+  app.me = me.player;
+  ui.renderProfile(me);
+  ui.renderHistory(h.history);
+  ui.renderLeaders(l.leaderboard, app.me.id);
+  return undefined;
+}
+
+// ---------------------------------------------------------------- з'єднання
+
+function connect() {
+  if (app.net) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const net = new Net(`${proto}://${location.host}/ws`);
+  app.net = net;
+
+  net.on('open', () => ui.hideToast());
+  net.on('close', ({ code }) => {
+    if (code === 4000) ui.toast('Гра відкрита в іншій вкладці. Ця вкладка вимкнена.', { bad: true, ms: 0 });
+    else if (!net.stopped) ui.toast('З’єднання втрачено. Підключаємося знову…', { bad: true, ms: 0 });
+  });
+
+  net.on('queue:waiting', ({ mode }) => showWait(null, mode));
+  net.on('queue:left', () => { ui.show('lobby'); });
+  net.on('room:created', ({ code, mode }) => showWait(code, mode));
+  net.on('match:canceled', () => { ui.show('lobby'); refreshLobby(); });
+  net.on('match:start', (s) => startGame(s));
+  net.on('match:state', (s) => { if (s.status) onState(s); });
+  net.on('match:end', (s) => { onState(s); ui.renderResult(s, app.me.id); });
+  net.on('move:rejected', ({ message }) => { app.pending = false; render(); ui.toast(message, { bad: true }); });
+  net.on('opponent:disconnected', ({ graceMs }) => ui.toast(
+    `Суперник втратив з’єднання. Якщо він не повернеться за ${Math.round(graceMs / 1000)} с, вам зарахують перемогу.`, { ms: graceMs },
+  ));
+  net.on('opponent:reconnected', () => ui.toast('Суперник повернувся в гру.'));
+  net.on('error', ({ message }) => ui.toast(message, { bad: true }));
+  net.connect();
+}
+
+// ---------------------------------------------------------------- лобі та очікування
+
+$('#btn-quick').addEventListener('click', () => app.net.send('queue:join', { mode: app.mode }));
+$('#btn-room').addEventListener('click', () => app.net.send('room:create', { mode: app.mode }));
+$('#join-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  app.net.send('room:join', { code: $('#join-code').value.trim().toUpperCase() });
+});
+
+function showWait(code, mode) {
+  $('#wait-title').textContent = code ? 'Кімнату створено' : 'Шукаємо суперника…';
+  $('#wait-mode').textContent = ui.MODE_TITLES[mode] ? `Режим: ${ui.MODE_TITLES[mode]}` : '';
+  $('#wait-room').hidden = !code;
+  $('#wait-queue').hidden = !!code;
+  if (code) $('#room-code').textContent = code;
+  ui.show('wait');
+}
+
+$('#btn-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('#room-code').textContent);
+    ui.toast('Код скопійовано.');
+  } catch {
+    ui.toast('Не вдалося скопіювати — перепишіть код вручну.', { bad: true });
+  }
+});
+
+$('#btn-cancel-wait').addEventListener('click', () => {
+  if (!$('#wait-room').hidden) app.net.send('match:leave');
+  else app.net.send('queue:leave');
+});
+
+// ---------------------------------------------------------------- гра
+
+async function ensureScene() {
+  if (app.scene) return;
+  const [{ SceneManager }, { RaycasterHelper }] = await Promise.all([
+    import('./SceneManager.js'), import('./RaycasterHelper.js'),
+  ]);
+  app.scene = new SceneManager($('#scene'));
+  new RaycasterHelper(app.scene, (i) => makeMove(i), (i) => ui.highlightLayerCell(i));
+  ui.buildLayers((i) => makeMove(i), (i) => { if (app.state?.yourTurn) app.scene.setHover(app.scene.cells[i]?.visible ? i : -1); });
+}
+
+async function startGame(state) {
+  $('#result').hidden = true;
+  ui.show('game');
+  await ensureScene();
+  app.scene.resize();
+  onState(state);
+  const max = state.rules?.maxPieces;
+  $('#rule-hint').textContent = max
+    ? `У кожного не більше ${max} фігур. Напівпрозора фігура зникне з наступним ходом її власника.`
+    : '';
+  ui.toast(`${state.yourSymbol === 'X' ? 'Ви граєте хрестиками і ходите першим.' : 'Ви граєте нуликами. Першим ходить суперник.'}${max ? ` На полі в кожного до ${max} фігур — четверта прибирає найстарішу.` : ''}`, { ms: 6000 });
+}
+
+async function onState(state) {
+  if ($('#screen-game').hidden) { await startGame(state); return; }
+  app.state = state;
+  app.pending = false;
+  render();
+}
+
+function render() {
+  const s = app.state;
+  if (!s || !app.scene) return;
+  const interactive = s.status === 'Active' && s.yourTurn && !app.pending;
+  app.scene.setBoard(s.board, {
+    lastMove: s.lastMove, winningLine: s.winningLine, interactive,
+    fading: s.status === 'Active' ? ui.fadingCells(s) : [],
+  });
+  ui.renderHud(s);
+  ui.renderLayers(s, interactive);
+  $('#btn-surrender').hidden = s.status !== 'Active';
+}
+
+function makeMove(i) {
+  const s = app.state;
+  if (!s || s.status !== 'Active' || !s.yourTurn || app.pending) return;
+  if (s.board[i] !== null) { ui.toast('Ця клітинка вже зайнята. Оберіть іншу.', { bad: true }); return; }
+  const x = i % 3; const y = Math.floor(i / 3) % 3; const z = Math.floor(i / 9);
+  app.pending = true;
+  render();
+  app.net.send('move', { x, y, z });
+}
+
+$('#btn-surrender').addEventListener('click', () => {
+  if (window.confirm('Здатися? Суперникові буде зараховано перемогу.')) app.net.send('match:leave');
+});
+// «Знайти нового суперника» — у тому ж режимі, що й щойно зіграна партія.
+$('#btn-again').addEventListener('click', () => {
+  $('#result').hidden = true;
+  app.net.send('queue:join', { mode: app.state?.rules?.mode || app.mode });
+});
+$('#btn-lobby').addEventListener('click', () => { $('#result').hidden = true; ui.show('lobby'); refreshLobby(); });
+
+boot().catch((err) => {
+  console.error(err);
+  ui.toast('Сервер недоступний. Оновіть сторінку пізніше.', { bad: true, ms: 0 });
+});
