@@ -173,6 +173,7 @@ const REASON = {
   win: 'Три в ряд.',
   disconnect: 'Суперник втратив з’єднання і не повернувся — технічна перемога.',
   surrender: 'Суперник здався.',
+  timeout: 'Суперник не встиг походити — технічна перемога.',
 };
 
 export function renderResult(state, meId) {
@@ -187,7 +188,9 @@ export function renderResult(state, meId) {
   else {
     title = 'Поразка';
     text = state.endReason === 'disconnect' ? 'Ви не повернулися в гру вчасно — зараховано технічну поразку.'
-      : state.endReason === 'surrender' ? 'Ви здалися.' : 'Суперник зібрав три в ряд.';
+      : state.endReason === 'surrender' ? 'Ви здалися.'
+        : state.endReason === 'timeout' ? 'Ви не встигли походити за відведений час — технічна поразка.'
+          : 'Суперник зібрав три в ряд.';
   }
   $('#result-title').textContent = title;
   $('#result-text').textContent = text;
@@ -199,4 +202,15 @@ export function renderResult(state, meId) {
     $('#result-rating').textContent = state.rules?.ranked === false ? 'Товариська партія: рейтинг не змінюється.' : '';
   }
   $('#result').hidden = false;
+}
+
+/** Показує залишок часу на хід: «0:27»; останні 10 секунд — червоним. */
+export function renderTimer(remainingMs, mine) {
+  const el = $('#hud-timer');
+  if (remainingMs === null) { el.hidden = true; return; }
+  const sec = Math.ceil(remainingMs / 1000);
+  el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  el.classList.toggle('low', sec <= 10);
+  el.title = mine ? 'Скільки лишилося на ваш хід' : 'Скільки лишилося на хід суперника';
+  el.hidden = false;
 }

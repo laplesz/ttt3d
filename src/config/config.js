@@ -44,6 +44,8 @@ function load(env = process.env) {
     /** Кількість ходів, після якої партія без переможця завершується нічиєю (0 — без ліміту). */
     moveLimit: int(env.MOVE_LIMIT, 60),
     eloK: int(env.ELO_K, 32),
+    /** Час на один хід (мс). Не встиг — технічна поразка. 0 — без таймера. */
+    turnTimeMs: int(env.TURN_TIME_MS, 30000),
     secureCookies: bool(env.SECURE_COOKIES, (env.PUBLIC_URL || '').startsWith('https://')),
   };
 }

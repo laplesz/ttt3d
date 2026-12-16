@@ -362,3 +362,58 @@ test('T42. Вихід із черги прибирає гравця з черг�
   mm.leaveQueue(alice.id);
   assert.equal(mm.isQueued(alice.id), false);
 });
+
+// ------------------------------------------------------------- таймер ходу
+
+async function setupTimer(turnTimeMs) {
+  const ctx = await setup();
+  const { buildModes } = require('../src/domain/GameModes');
+  ctx.gm.modes = buildModes({ maxPieces: 3, moveLimit: 60, turnTimeMs });
+  return ctx;
+}
+
+test('T43. Таймер: гравець не встиг походити → технічна поразка, рейтинг змінюється', async () => {
+  const { mm, notifier, players, alice, bob } = await setupTimer(80);
+  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  const start = notifier.last(alice.id, 'match:start').payload;
+  assert.ok(start.turnRemainingMs > 0 && start.turnRemainingMs <= 80, 'клієнт отримує залишок часу');
+  await new Promise((r) => setTimeout(r, 150));
+  const end = notifier.last(bob.id, 'match:end').payload;
+  assert.equal(end.winnerId, bob.id, 'X не походив — виграє O');
+  assert.equal(end.endReason, 'timeout');
+  assert.equal(end.turnRemainingMs, null);
+  assert.equal((await players.findById(bob.id)).rating, 1016);
+});
+
+test('T44. Таймер: кожен хід перезапускає відлік для суперника', async () => {
+  const { mm, gm, notifier, alice, bob } = await setupTimer(120);
+  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  for (const [id, x] of [[alice.id, 0], [bob.id, 1], [alice.id, 2], [bob.id, 0]]) {
+    await new Promise((r) => setTimeout(r, 70)); // кожен хід — за 70 мс, менше ліміту
+    assert.ok((await gm.processMove(id, { x, y: id === alice.id ? 0 : 2, z: 0 })).success);
+  }
+  assert.equal(notifier.count('match:end'), 0, 'загалом минуло 280 мс, але кожен хід вчасно');
+  await new Promise((r) => setTimeout(r, 200));
+  const end = notifier.last(alice.id, 'match:end').payload;
+  assert.equal(end.endReason, 'timeout');
+  assert.equal(end.winnerId, bob.id, 'не встиг той, чия була черга (X)');
+});
+
+test('T45. Таймер вимкнено (0): партія не завершується сама', async () => {
+  const { mm, notifier, alice, bob } = await setupTimer(0);
+  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  assert.equal(notifier.last(alice.id, 'match:start').payload.turnRemainingMs, null);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(notifier.count('match:end'), 0);
+});
+
+test('T46. Таймер зупиняється, коли партія закінчилась раніше (здача)', async () => {
+  const { mm, gm, notifier, alice, bob } = await setupTimer(80);
+  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await gm.leave(alice.id);
+  assert.equal(gm.turnTimers.size, 0);
+  await new Promise((r) => setTimeout(r, 150));
+  const ends = notifier.log.filter((m) => m.playerId === alice.id && m.type === 'match:end');
+  assert.equal(ends.length, 1, 'другого завершення за таймаутом немає');
+  assert.equal(ends[0].payload.endReason, 'surrender');
+});

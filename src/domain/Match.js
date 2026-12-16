@@ -26,6 +26,7 @@ const EndReason = Object.freeze({
   Draw: 'draw',              // поле заповнене (класичні правила) або вичерпано ліміт ходів
   Disconnect: 'disconnect',  // технічна поразка через розрив з'єднання
   Surrender: 'surrender',    // гравець вийшов з партії
+  Timeout: 'timeout',        // технічна поразка: гравець не встиг походити
   Canceled: 'canceled',      // кімнату скасовано до початку гри
 });
 
@@ -44,7 +45,10 @@ class Match {
       maxPieces: rules.maxPieces ?? 3,
       moveLimit: rules.moveLimit ?? 60,
       ranked: rules.ranked ?? true,
+      turnTimeMs: rules.turnTimeMs ?? 0,
     };
+    /** Момент (мс, годинник сервера), до якого поточний гравець має походити; null — таймера немає. */
+    this.turnDeadline = null;
     this.board = new Board3D();
     this.moves = [];              // {playerId, x, y, z, symbol, removed, at}
     /** Фігури кожного гравця на полі, від найстарішої до найновішої: [[x,y,z], ...] */
@@ -160,6 +164,10 @@ class Match {
       turn: this.turn,
       yourSymbol: me ? me.symbol : null,
       yourTurn: this.status === MatchStatus.Active && !!me && me.symbol === this.turn,
+      // Скільки мілісекунд лишилося на хід. Надсилаємо залишок, а не дедлайн: годинники клієнта
+      // й сервера можуть розходитися, а залишок клієнт сам відрахує від свого «зараз».
+      turnRemainingMs: this.status === MatchStatus.Active && this.turnDeadline !== null
+        ? Math.max(0, this.turnDeadline - Date.now()) : null,
       players: this.players.map((p) => ({
         id: p.id, username: p.username, rating: p.rating, symbol: p.symbol, connected: p.connected,
       })),

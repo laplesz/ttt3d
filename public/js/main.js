@@ -12,7 +12,15 @@ const app = {
   state: null,
   pending: false,   // хід надіслано, чекаємо відповіді сервера
   mode: null,       // обраний у лобі режим
+  deadline: null,   // performance.now(), коли закінчиться час на поточний хід
 };
+
+// Зворотний відлік: сервер надсилає залишок часу, клієнт лише показує його.
+// Справжню поразку за час фіксує сервер, тож неточність годинника тут ні на що не впливає.
+setInterval(() => {
+  if (app.deadline === null || app.state?.status !== 'Active') { ui.renderTimer(null); return; }
+  ui.renderTimer(Math.max(0, app.deadline - performance.now()), app.state.yourTurn);
+}, 250);
 
 const MODE_KEY = 'ttt3d.mode';
 function loadMode() {
@@ -193,6 +201,8 @@ async function onState(state) {
   if ($('#screen-game').hidden) { await startGame(state); return; }
   app.state = state;
   app.pending = false;
+  app.deadline = state.turnRemainingMs === null || state.turnRemainingMs === undefined
+    ? null : performance.now() + state.turnRemainingMs;
   render();
 }
 

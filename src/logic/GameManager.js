@@ -24,7 +24,7 @@ class GameManager {
    */
   constructor({
     matchRepository, playerRepository, notifier, logic,
-    reconnectGraceMs = 15000, eloK = 32, maxPieces = 3, moveLimit = 60, modes, logger = console,
+    reconnectGraceMs = 15000, eloK = 32, maxPieces = 3, moveLimit = 60, turnTimeMs = 0, modes, logger = console,
   }) {
     this.matchRepository = matchRepository;
     this.playerRepository = playerRepository;
@@ -33,7 +33,7 @@ class GameManager {
     this.reconnectGraceMs = reconnectGraceMs;
     this.eloK = eloK;
     /** Доступні режими гри: id → правила (див. domain/GameModes.js). */
-    this.modes = modes || buildModes({ maxPieces, moveLimit });
+    this.modes = modes || buildModes({ maxPieces, moveLimit, turnTimeMs });
     this.log = logger;
 
     /** @type {Map<string, Match>} */
@@ -46,6 +46,8 @@ class GameManager {
     this.disconnectTimers = new Map();
     /** matchId → Promise (послідовна обробка подій однієї партії) */
     this.locks = new Map();
+    /** matchId → таймер ходу */
+    this.turnTimers = new Map();
   }
 
   // ---------------------------------------------------------------- службові
@@ -136,6 +138,7 @@ class GameManager {
   async startMatch(match) {
     match.start();
     await this.matchRepository.activate(match.id);
+    this.startTurnTimer(match);
     this.log.info?.(`[match ${match.id.slice(0, 8)}] start (${match.rules.mode}): ${match.players.map((p) => `${p.username}(${p.symbol})`).join(' vs ')}`);
     this.broadcastState(match, 'match:start');
   }
@@ -176,10 +179,45 @@ class GameManager {
         await this.finishMatch(match, { winnerId: null, reason: EndReason.Draw });
       } else {
         match.passTurn();
+        this.startTurnTimer(match);
         this.broadcastState(match);
       }
       return ServiceResult.ok(match.toStateDto(playerId));
     });
+  }
+
+  // ---------------------------------------------------------------- таймер ходу
+
+  /**
+   * Запускає відлік для гравця, який зараз ходить. Час рахує лише сервер: клієнт показує
+   * залишок, але не може його змінити. Не встиг — технічна поразка (EndReason.Timeout).
+   */
+  startTurnTimer(match) {
+    this.clearTurnTimer(match);
+    const ms = match.rules.turnTimeMs;
+    if (!ms) return;
+    match.turnDeadline = Date.now() + ms;
+    const movesAtStart = match.moves.length;
+    const timer = setTimeout(() => {
+      this.turnTimers.delete(match.id);
+      this.withLock(match.id, async () => {
+        // Перевіряємо, що за цей час ніхто не походив і партія ще триває.
+        if (match.status !== MatchStatus.Active || match.moves.length !== movesAtStart) return;
+        const late = match.currentPlayer();
+        const opp = match.opponentOf(late.id);
+        this.log.info?.(`[match ${match.id.slice(0, 8)}] timeout: ${late.username}`);
+        await this.finishMatch(match, { winnerId: opp.id, reason: EndReason.Timeout });
+      }).catch((err) => this.log.error?.('turn timeout failed', err));
+    }, ms);
+    timer.unref?.();
+    this.turnTimers.set(match.id, timer);
+  }
+
+  clearTurnTimer(match) {
+    const timer = this.turnTimers.get(match.id);
+    if (timer) clearTimeout(timer);
+    this.turnTimers.delete(match.id);
+    match.turnDeadline = null;
   }
 
   // ---------------------------------------------------------------- завершення
@@ -228,6 +266,7 @@ class GameManager {
   }
 
   release(match) {
+    this.clearTurnTimer(match);
     for (const p of match.players) {
       if (this.playerMatch.get(p.id) === match.id) this.playerMatch.delete(p.id);
       this.clearDisconnectTimer(p.id);
@@ -322,6 +361,8 @@ class GameManager {
   async shutdown() {
     for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
     this.disconnectTimers.clear();
+    for (const timer of this.turnTimers.values()) clearTimeout(timer);
+    this.turnTimers.clear();
     for (const match of [...this.matches.values()]) {
       try { await this.cancelMatch(match); } catch (err) { this.log.error?.(err); }
     }

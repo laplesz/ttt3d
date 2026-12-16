@@ -44,7 +44,7 @@ function createApp(config, options = {}) {
   const repos = options.repositories || createRepositories(config);
   const { playerRepository, matchRepository } = repos;
 
-  const modes = buildModes({ maxPieces: config.maxPieces, moveLimit: config.moveLimit });
+  const modes = buildModes({ maxPieces: config.maxPieces, moveLimit: config.moveLimit, turnTimeMs: config.turnTimeMs });
   const authController = new AuthController({ config, playerRepository, fetchImpl: options.fetchImpl, logger });
   const wsController = new WebSocketController({ authController, playerRepository, logger });
   const gameManager = new GameManager({

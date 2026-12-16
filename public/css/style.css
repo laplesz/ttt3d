@@ -134,6 +134,8 @@ input:focus { outline: none; border-bottom-color: var(--blue); background: rgba(
 .turn-box { text-align: center; }
 .turn { font-family: var(--display); font-size: 28px; }
 .moves { font-size: 13px; color: var(--ink-soft); }
+.timer { font-family: var(--display); font-size: 22px; font-variant-numeric: tabular-nums; }
+.timer.low { color: var(--red); }
 .turn.mine { color: var(--ink); }
 .turn.theirs { color: var(--ink-soft); }
 
