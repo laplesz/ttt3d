@@ -1,24 +1,17 @@
 'use strict';
-/**
- * Пакет «Бізнес-логіка». Пошук суперника (матчмейкінг) і приватні кімнати.
- *  - Швидка гра: гравці стають у чергу свого режиму; щойно в черзі двоє — створюється партія.
- *    Для кожного режиму черга окрема, тож суперники завжди грають за однаковими правилами.
- *  - Кімната за кодом: гравець обирає режим, отримує 6-символьний код і передає його другу.
- */
+// Пошук суперника (своя черга на кожен режим) і кімнати за кодом.
 const { randomInt } = require('node:crypto');
 const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
 const { DEFAULT_MODE } = require('../domain/GameModes');
 const t = require('../locale/uk');
 
-// Без схожих символів (0/O, 1/I/L), щоб код було легко продиктувати.
+// без 0/O і 1/I/L, щоб код не плутали
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 6;
 
 class MatchmakingService {
-  /** @param {import('./GameManager').GameManager} gameManager */
   constructor(gameManager) {
     this.gm = gameManager;
-    /** @type {Map<string, object[]>} режим → черга гравців для швидкої гри */
     this.queues = new Map(Object.keys(gameManager.modes).map((id) => [id, []]));
   }
 
@@ -55,7 +48,7 @@ class MatchmakingService {
       this.gm.send(player.id, 'queue:waiting', { position: queue.length, mode: modeId });
       return ServiceResult.ok({ waiting: true });
     }
-    // Хто чекав довше — грає хрестиками і ходить першим.
+    // хто чекав довше, той ходить першим
     return this.gm.createMatch(opponent, player, modeId);
   }
 
@@ -90,7 +83,6 @@ class MatchmakingService {
     return this.gm.joinRoom(player, code);
   }
 
-  /** Розрив з'єднання: прибираємо з черги, решту робить GameManager. */
   async handleDisconnect(playerId) {
     this.removeFromQueues(playerId);
     await this.gm.handleDisconnect(playerId);

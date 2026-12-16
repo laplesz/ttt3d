@@ -1,9 +1,9 @@
-// Графічний рушій: 3D-сцена поля 3x3x3 на Three.js (пакет «Графічний рушій», ЛР №3).
+// 3D-сцена поля на Three.js
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const GAP = 1.5;          // відстань між центрами клітинок
-const CELL = 0.62;        // розмір «скляного» кубика вільної клітинки
+const GAP = 1.5;   // відстань між клітинками
+const CELL = 0.62;
 const RED = 0xc8323a;
 const BLUE = 0x1f4fb8;
 const INK = 0x262a31;
@@ -33,9 +33,9 @@ export class SceneManager {
     this.scene.add(sun);
 
     this.buildFrame();
-    this.cells = [];   // меш вільної клітинки для кожного з 27 індексів
-    this.marks = [];   // меш символу (X/O) або null
-    this.dying = [];   // фігури, що зараз зникають (анімація)
+    this.cells = [];
+    this.marks = [];   // X/O або null
+    this.dying = [];   // ті, що зараз зникають
     this.buildCells();
     this.winLine = null;
     this.hovered = -1;
@@ -48,7 +48,6 @@ export class SceneManager {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  /** Тонкі «олівцеві» лінії, що окреслюють куб і три шари. */
   buildFrame() {
     const half = GAP * 1.5;
     const mat = new THREE.LineBasicMaterial({ color: INK, transparent: true, opacity: 0.35 });
@@ -97,7 +96,7 @@ export class SceneManager {
     return m;
   }
 
-  /** Фігура зникає не миттєво, а стискається за 0,3 с — так видно, яка саме зникла. */
+  // не прибираємо одразу, а стискаємо — так видно, що саме зникло
   vanish(i) {
     const m = this.marks[i];
     this.marks[i] = null;
@@ -105,10 +104,7 @@ export class SceneManager {
     this.dying.push(m);
   }
 
-  /**
-   * Повністю синхронізує сцену зі станом сервера (масив із 27 значень).
-   * fading — індекси фігур, які зникнуть наступним ходом власника (показуємо напівпрозорими).
-   */
+  // fading — фігури, які зникнуть наступним ходом (робимо напівпрозорими)
   setBoard(board, { lastMove = null, winningLine = null, interactive = false, fading = [] } = {}) {
     const fade = new Set(fading);
     for (let i = 0; i < 27; i++) {
@@ -168,7 +164,7 @@ export class SceneManager {
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    // На вузьких екранах відсуваємо камеру, щоб куб вміщався.
+    // на телефоні ширший кут, щоб куб влазив
     this.camera.fov = w / h < 0.8 ? 62 : 45;
     this.camera.updateProjectionMatrix();
   }
@@ -178,7 +174,7 @@ export class SceneManager {
     for (let i = 0; i < 27; i++) {
       const m = this.marks[i];
       if (!m) continue;
-      m.quaternion.copy(this.camera.quaternion); // символи завжди «дивляться» на гравця
+      m.quaternion.copy(this.camera.quaternion); // завжди повернуті до камери
       const age = t - m.userData.born;
       if (age < 0.25) m.scale.setScalar(0.4 + (age / 0.25) * 0.6);
       if (i === this.lastIndex && !this.winLine) {

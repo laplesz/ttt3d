@@ -9,7 +9,7 @@ const { ErrorCodes } = require('../src/common/ServiceResult');
 
 const silent = { info() {}, warn() {}, error() {} };
 
-/** Фейковий notifier: запам'ятовує всі повідомлення для перевірок. */
+// замість WebSocket — просто складаємо повідомлення в масив
 function makeNotifier() {
   const log = [];
   return {
@@ -35,7 +35,7 @@ async function setup({ grace = 0, maxPieces = 3, moveLimit = 60 } = {}) {
   return { store, players, matches, notifier, gm, mm, alice, bob };
 }
 
-// X: (0,0,0),(1,0,0),(2,0,0) — ряд уздовж осі X; O ходить у протилежний кут.
+// X збирає ряд по осі X
 const X_WINS = [
   ['X', 0, 0, 0], ['O', 0, 2, 2], ['X', 1, 0, 0], ['O', 1, 2, 2], ['X', 2, 0, 0],
 ];
@@ -179,7 +179,7 @@ test('T22. Нічия (класичні правила): усі клітинки
   const { mm, gm, notifier, players, alice, bob } = await setup({ maxPieces: 0, moveLimit: 0 });
   await mm.joinQueue(alice); await mm.joinQueue(bob);
   const match = gm.getMatchOf(alice.id);
-  // Штучно заповнюємо 26 клітинок (на кубі 3x3x3 справжня нічия неможлива, тому підміняємо перевірку виграшу).
+  // справжня нічия на 3x3x3 неможлива, тому заповнюємо поле вручну й вимикаємо перевірку виграшу
   for (let i = 0; i < 26; i++) match.board.cells[i] = i % 2 ? 'X' : 'O';
   match.board.filled = 26;
   const original = GameLogic.findWinningLine;
@@ -208,9 +208,6 @@ test('T30. Збій БД під час фіксації результату н�
   assert.equal(gm.isBusy(bob.id), false);
 });
 
-// ------------------------------------------------------------- ліміт фігур
-
-/** Грає послідовність ходів [символ, x, y, z]; кожен хід має бути прийнятий. */
 async function play(gm, ids, moves) {
   for (const [sym, x, y, z] of moves) {
     const r = await gm.processMove(ids[sym], { x, y, z });
@@ -258,7 +255,6 @@ test('T34. Перемога рахується лише за фігурами н
   const { mm, gm, notifier, alice, bob } = await setup();
   await mm.joinQueue(alice); await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
-  // X ставить (0,0,0) і (1,0,0), потім дві «зайві» фігури; (0,0,0) зникає до того, як X займе (2,0,0).
   await play(gm, ids, [
     ['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 1, 0, 0], ['O', 0, 2, 2],
     ['X', 0, 2, 0], ['O', 1, 1, 2], ['X', 2, 2, 0], // (0,0,0) зник
@@ -307,8 +303,6 @@ test('T37. Класичні правила (MAX_PIECES=0): фігури не з�
   assert.equal(s.lastMove.removed, null);
   assert.equal(s.nextToVanish.X, null);
 });
-
-// ------------------------------------------------------------- режими гри
 
 test('T38. Черги режимів окремі: гравці різних режимів не потрапляють в одну партію', async () => {
   const { mm, gm, notifier, players, alice, bob } = await setup();
@@ -363,8 +357,6 @@ test('T42. Вихід із черги прибирає гравця з черг�
   assert.equal(mm.isQueued(alice.id), false);
 });
 
-// ------------------------------------------------------------- таймер ходу
-
 async function setupTimer(turnTimeMs) {
   const ctx = await setup();
   const { buildModes } = require('../src/domain/GameModes');
@@ -389,7 +381,7 @@ test('T44. Таймер: кожен хід перезапускає відлік
   const { mm, gm, notifier, alice, bob } = await setupTimer(120);
   await mm.joinQueue(alice); await mm.joinQueue(bob);
   for (const [id, x] of [[alice.id, 0], [bob.id, 1], [alice.id, 2], [bob.id, 0]]) {
-    await new Promise((r) => setTimeout(r, 70)); // кожен хід — за 70 мс, менше ліміту
+    await new Promise((r) => setTimeout(r, 70));
     assert.ok((await gm.processMove(id, { x, y: id === alice.id ? 0 : 2, z: 0 })).success);
   }
   assert.equal(notifier.count('match:end'), 0, 'загалом минуло 280 мс, але кожен хід вчасно');

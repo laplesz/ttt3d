@@ -1,14 +1,6 @@
 'use strict';
-/**
- * Пакет «Об'єкти управління». Автентифікація через Google OAuth 2.0 (Authorization Code Flow).
- *
- * 1. GET /auth/google           → перенаправлення на сторінку входу Google (з параметром state)
- * 2. GET /auth/google/callback  → обмін коду на токен, отримання профілю (id, ім'я, e-mail)
- * 3. Створення/оновлення гравця в БД і видача cookie сесії.
- *
- * Якщо DEV_LOGIN=true, доступний спрощений вхід POST /auth/dev {name} — для розробки й демонстрації
- * (дозволяє відкрити двох гравців у двох вкладках без двох Google-акаунтів).
- */
+// Вхід через Google OAuth: /auth/google -> Google -> /auth/google/callback -> cookie сесії.
+// /auth/dev — вхід просто за іменем, тільки для розробки (DEV_LOGIN=true).
 const crypto = require('node:crypto');
 const express = require('express');
 const { COOKIE_NAME, createToken, verifyToken } = require('./session');
@@ -19,9 +11,6 @@ const GOOGLE_USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const STATE_COOKIE = 'ttt_oauth_state';
 
 class AuthController {
-  /**
-   * @param {{config: object, playerRepository: object, fetchImpl?: Function, logger?: Console}} deps
-   */
   constructor({ config, playerRepository, fetchImpl = globalThis.fetch, logger = console }) {
     this.config = config;
     this.players = playerRepository;
@@ -46,13 +35,11 @@ class AuthController {
     res.cookie(COOKIE_NAME, token, this.cookieOptions(this.config.sessionTtlHours * 3600 * 1000));
   }
 
-  /** Повертає гравця за cookie сесії або null. */
   async playerFromToken(token) {
     const pid = verifyToken(token, this.config.sessionSecret);
     return pid ? this.players.findById(pid) : null;
   }
 
-  /** Middleware: кладе req.player або відповідає 401. */
   requireAuth() {
     return async (req, res, next) => {
       try {

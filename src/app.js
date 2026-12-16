@@ -1,8 +1,5 @@
 'use strict';
-/**
- * Збирання застосунку: створює репозиторії, сервіси й контролери та з'єднує їх між собою.
- * Винесено окремо від server.js, щоб автотести могли підняти сервер на випадковому порту.
- */
+// Збирає застосунок. Окремо від server.js, щоб тести могли запускати сервер самі.
 const http = require('node:http');
 const path = require('node:path');
 const express = require('express');
@@ -35,10 +32,6 @@ function createRepositories(config) {
   };
 }
 
-/**
- * @param {object} config результат config.load()
- * @param {{logger?: Console, fetchImpl?: Function, repositories?: object}} [options]
- */
 function createApp(config, options = {}) {
   const logger = options.logger || console;
   const repos = options.repositories || createRepositories(config);
@@ -66,7 +59,6 @@ function createApp(config, options = {}) {
 
   app.get('/healthz', (req, res) => res.json({ status: 'ok', storage: config.storage, uptime: process.uptime() }));
 
-  // Налаштування, потрібні клієнту до входу.
   app.get('/api/config', (req, res) => res.json({
     googleEnabled: authController.googleEnabled,
     devLogin: config.devLogin,
@@ -96,7 +88,7 @@ function createApp(config, options = {}) {
     } catch (err) { next(err); }
   });
 
-  // Статика: клієнт і бібліотека Three.js з node_modules.
+  // three.js віддаємо з node_modules, без CDN
   app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three')));
   app.use(express.static(path.join(__dirname, '..', 'public')));
 

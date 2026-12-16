@@ -1,14 +1,9 @@
-// Визначення клітинки під курсором (raycasting). Клік відрізняємо від обертання камери.
+// Яка клітинка під курсором. Клік відрізняємо від обертання камери.
 import * as THREE from 'three';
 
 const CLICK_TOLERANCE_PX = 6;
 
 export class RaycasterHelper {
-  /**
-   * @param {import('./SceneManager.js').SceneManager} sm
-   * @param {(index:number)=>void} onPick   клік по вільній клітинці
-   * @param {(index:number)=>void} onHover  курсор над клітинкою (-1 — ні над чим)
-   */
   constructor(sm, onPick, onHover = () => {}) {
     this.sm = sm;
     this.onPick = onPick;
@@ -43,7 +38,7 @@ export class RaycasterHelper {
     const d = this.down;
     this.down = null;
     if (!d || !this.sm.interactive) return;
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_TOLERANCE_PX) return; // це було обертання
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_TOLERANCE_PX) return; // тягнули мишкою, а не клікали
     const i = this.pick(e);
     if (i >= 0) this.onPick(i);
   }

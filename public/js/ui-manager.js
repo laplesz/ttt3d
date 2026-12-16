@@ -1,4 +1,3 @@
-// Інтерфейс користувача: перемикання екранів, HUD, шари поля, повідомлення.
 const $ = (sel) => document.querySelector(sel);
 
 export const SCREENS = ['login', 'lobby', 'wait', 'game'];
@@ -19,10 +18,8 @@ export function toast(text, { bad = false, ms = 3500 } = {}) {
 export function hideToast() { $('#toast').hidden = true; }
 
 const RESULT_WORD = { win: 'перемога', loss: 'поразка', draw: 'нічия' };
-/** Назви режимів (заповнюються з /api/config). */
 export const MODE_TITLES = {};
 
-/** Будує перемикач режимів у лобі. */
 export function renderModes(modes, selected, onChange) {
   const box = $('#modes');
   box.querySelectorAll('.mode').forEach((el) => el.remove());
@@ -101,12 +98,12 @@ export function renderLeaders(list, meId) {
   }
 }
 
-/** Будує три 2D-сітки шарів (y = 0, 1, 2); у кожній стовпці — x, рядки — z. */
+// міні-карти шарів: y — шар, стовпці — x, рядки — z
 export function buildLayers(onPick, onHover) {
   for (let y = 0; y < 3; y++) {
     const grid = $(`#layer-${y} .grid`);
     grid.replaceChildren();
-    for (let z = 0; z < 3; z++) { // верхній рядок — дальній край куба
+    for (let z = 0; z < 3; z++) {
       for (let x = 0; x < 3; x++) {
         const b = document.createElement('button');
         b.type = 'button';
@@ -122,7 +119,6 @@ export function buildLayers(onPick, onHover) {
   }
 }
 
-/** Індекси фігур, що зникнуть наступним ходом свого власника. */
 export function fadingCells(state) {
   const n = state.nextToVanish || {};
   return [n.X, n.O].filter(Boolean).map(([x, y, z]) => x + y * 3 + z * 9);
@@ -204,7 +200,6 @@ export function renderResult(state, meId) {
   $('#result').hidden = false;
 }
 
-/** Показує залишок часу на хід: «0:27»; останні 10 секунд — червоним. */
 export function renderTimer(remainingMs, mine) {
   const el = $('#hud-timer');
   if (remainingMs === null) { el.hidden = true; return; }

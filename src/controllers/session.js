@@ -1,9 +1,5 @@
 'use strict';
-/**
- * Сесія користувача — підписаний токен у cookie `ttt_session`.
- * Формат: base64url(JSON {pid, exp}) + "." + base64url(HMAC-SHA256).
- * Сервер не зберігає сесії: достатньо перевірити підпис і термін дії.
- */
+// Сесія — підписаний токен у cookie: base64(JSON {pid, exp}) + '.' + HMAC.
 const crypto = require('node:crypto');
 
 const COOKIE_NAME = 'ttt_session';
@@ -21,7 +17,6 @@ function createToken(playerId, secret, ttlHours) {
   return `${body}.${sign(body, secret)}`;
 }
 
-/** @returns {string|null} playerId або null, якщо токен підроблений чи прострочений */
 function verifyToken(token, secret) {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const [body, mac] = token.split('.');
@@ -38,7 +33,7 @@ function verifyToken(token, secret) {
   }
 }
 
-/** Розбирає заголовок Cookie (для WebSocket-рукостискання, де немає cookie-parser). */
+// для WebSocket, там cookie-parser не працює
 function parseCookies(header = '') {
   const out = {};
   for (const part of header.split(';')) {

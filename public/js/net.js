@@ -1,4 +1,4 @@
-// Клієнтське WebSocket-з'єднання з автоматичним перепідключенням.
+// WebSocket з автоматичним перепідключенням
 export class Net extends EventTarget {
   constructor(url) {
     super();
@@ -26,7 +26,7 @@ export class Net extends EventTarget {
     });
     ws.addEventListener('close', (e) => {
       this.emit('close', { code: e.code });
-      if (this.stopped || e.code === 4000) return; // 4000 — сесію перехопила інша вкладка
+      if (this.stopped || e.code === 4000) return; // 4000 = відкрили в іншій вкладці
       const delay = Math.min(5000, 500 * 2 ** this.retry++);
       setTimeout(() => this.connect(), delay);
     });

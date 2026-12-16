@@ -1,13 +1,6 @@
 'use strict';
-/**
- * Пакет «Об'єкти управління». Обмін подіями з клієнтами в реальному часі (WebSocket, шлях /ws).
- *
- * Кожне повідомлення — JSON виду {"type": "...", ...дані}.
- * Клієнт → сервер:  queue:join {mode}, queue:leave, room:create {mode}, room:join {code}, move {x,y,z}, match:leave, state:get
- * Сервер → клієнт:  hello, queue:waiting, queue:left, room:created, match:start, match:state, match:end,
- *                   match:canceled, move:rejected, opponent:disconnected, opponent:reconnected,
- *                   session:replaced, error
- */
+// WebSocket на /ws. Повідомлення — JSON {type, ...}.
+// від клієнта: queue:join, queue:leave, room:create, room:join, move, match:leave, state:get
 const { WebSocketServer } = require('ws');
 const { COOKIE_NAME, parseCookies } = require('./session');
 const { ErrorCodes } = require('../common/ServiceResult');
@@ -17,26 +10,20 @@ const MAX_MESSAGES_PER_SECOND = 20;
 const HEARTBEAT_MS = 30000;
 
 class WebSocketController {
-  /**
-   * @param {{authController: object, playerRepository: object, logger?: Console}} deps
-   */
   constructor({ authController, playerRepository, logger = console }) {
     this.auth = authController;
     this.players = playerRepository;
     this.log = logger;
-    /** playerId → WebSocket (одне активне з'єднання на гравця) */
     this.sockets = new Map();
     this.gameManager = null;
     this.matchmaking = null;
   }
 
-  /** GameManager і MatchmakingService створюються після контролера (контролер — їхній notifier). */
   bind({ gameManager, matchmaking }) {
     this.gameManager = gameManager;
     this.matchmaking = matchmaking;
   }
 
-  /** Реалізація notifier для GameManager. */
   send(playerId, type, payload = {}) {
     const ws = this.sockets.get(playerId);
     if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type, ...payload }));
@@ -78,7 +65,7 @@ class WebSocketController {
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
 
-    // Друга вкладка того ж гравця витісняє першу.
+    // нова вкладка того ж гравця закриває стару
     const previous = this.sockets.get(playerId);
     if (previous && previous !== ws) {
       previous.replaced = true;
@@ -123,9 +110,8 @@ class WebSocketController {
     this.send(playerId, 'error', { code, message, requestType });
   }
 
-  /** Маршрутизація подій клієнта до сервісів бізнес-логіки. */
   async dispatch(playerId, msg) {
-    // Свіжі дані гравця (рейтинг міг змінитися після попередньої партії).
+    // беремо свіжого гравця з бази, бо рейтинг міг змінитись
     const player = await this.players.findById(playerId);
     if (!player) {
       this.sendError(playerId, ErrorCodes.UNAUTHORIZED, t.UNAUTHORIZED, msg.type);
@@ -145,7 +131,7 @@ class WebSocketController {
         return;
       }
       case 'move': {
-        const move = { x: msg.x, y: msg.y, z: msg.z }; // MoveDto
+        const move = { x: msg.x, y: msg.y, z: msg.z };
         result = await this.gameManager.processMove(playerId, move);
         if (!result.success) {
           this.send(playerId, 'move:rejected', { code: result.code, message: result.message, move });

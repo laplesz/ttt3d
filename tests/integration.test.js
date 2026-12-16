@@ -1,9 +1,5 @@
 'use strict';
-/**
- * Інтеграційні тести: реальний HTTP + WebSocket сервер на випадковому порту.
- * За замовчуванням дані в пам'яті; якщо задано TEST_DATABASE_URL — ті самі сценарії
- * проганяються ще й на PostgreSQL через Prisma.
- */
+// Справжній сервер на випадковому порту. З TEST_DATABASE_URL — ще й на PostgreSQL.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const WebSocket = require('ws');
@@ -34,7 +30,6 @@ async function login(base, name) {
   return { cookie, player };
 }
 
-/** WebSocket-клієнт із чергою вхідних повідомлень і очікуванням потрібного типу. */
 function client(base, cookie) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`, { headers: { Cookie: cookie } });
@@ -89,10 +84,8 @@ function scenarios(label, env) {
       await cb.wait('match:start');
       assert.equal(sa.yourSymbol, 'X');
 
-      // Некоректний хід: поза чергою
       cb.send('move', { x: 0, y: 0, z: 0 });
       assert.equal((await cb.wait('move:rejected')).code, 'NOT_YOUR_TURN');
-      // Некоректні дані
       ca.send('move', { x: 'a', y: 0, z: 9 });
       assert.equal((await ca.wait('move:rejected')).code, 'BAD_COORDS');
 

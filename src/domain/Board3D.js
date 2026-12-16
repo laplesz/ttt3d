@@ -1,11 +1,7 @@
 'use strict';
-/**
- * Пакет «Об'єкти предметної області».
- * Тривимірне ігрове поле 3x3x3. Клітинка адресується координатами (x, y, z), кожна від 0 до 2.
- * Значення клітинки: null (вільна), 'X' або 'O'.
- */
+// Поле 3x3x3. Клітинка: null, 'X' або 'O'.
 const SIZE = 3;
-const CELLS = SIZE * SIZE * SIZE; // 27
+const CELLS = SIZE * SIZE * SIZE;
 
 class Board3D {
   constructor() {
@@ -36,7 +32,6 @@ class Board3D {
     this.filled += 1;
   }
 
-  /** Прибирає фігуру з клітинки (правило ліміту фігур). */
   clear(x, y, z) {
     const i = Board3D.index(x, y, z);
     if (this.cells[i] === null) throw new Error('cell already empty');
@@ -48,7 +43,6 @@ class Board3D {
     return this.filled === CELLS;
   }
 
-  /** Копія стану для передачі клієнту (масив із 27 елементів). */
   toArray() {
     return this.cells.slice();
   }

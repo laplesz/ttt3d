@@ -1,9 +1,5 @@
 'use strict';
-/**
- * Пакет «Обробка помилок (Global)».
- * Єдиний формат результату операцій бізнес-логіки (див. ЛР №3, рис. 4):
- * замість винятків сервіси повертають ServiceResult.ok(...) або ServiceResult.fail(...).
- */
+// Сервіси не кидають винятки, а повертають ok(...) або fail(code, message).
 class ServiceResult {
   constructor(success, value, code, message) {
     this.success = success;
@@ -17,16 +13,11 @@ class ServiceResult {
     return new ServiceResult(true, value, null, null);
   }
 
-  /**
-   * @param {string} code    машинний код помилки (див. ErrorCodes)
-   * @param {string} message текст для користувача
-   */
   static fail(code, message) {
     return new ServiceResult(false, null, code, message);
   }
 }
 
-/** Коди помилок, які сервер надсилає клієнту в повідомленні move:rejected / error. */
 const ErrorCodes = Object.freeze({
   BAD_REQUEST: 'BAD_REQUEST',
   BAD_COORDS: 'BAD_COORDS',

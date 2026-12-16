@@ -1,5 +1,4 @@
 'use strict';
-/** Точка входу: `npm start`. */
 const { load } = require('./config/config');
 const { createApp } = require('./app');
 

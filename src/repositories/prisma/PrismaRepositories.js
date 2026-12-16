@@ -1,8 +1,5 @@
 'use strict';
-/**
- * Пакет «Інтерфейс з базою даних».
- * Репозиторії поверх PrismaClient (PostgreSQL). Усі звернення до БД ідуть лише через ці класи.
- */
+// Робота з PostgreSQL через Prisma.
 const { PrismaClient } = require('@prisma/client');
 const { PrismaPg } = require('@prisma/adapter-pg');
 
@@ -72,11 +69,7 @@ class PrismaMatchRepository {
     await this.prisma.move.create({ data: { matchId, playerId, seq, x, y, z } });
   }
 
-  /**
-   * Фіксація результату в одній транзакції: статус матчу, переможець і нові рейтинги.
-   * @param {string} matchId
-   * @param {{winnerId: string|null, ratings: {playerId: string, rating: number}[]}} result
-   */
+  // результат і рейтинги — однією транзакцією
   async finish(matchId, { winnerId, ratings }) {
     await this.prisma.$transaction([
       this.prisma.match.update({
@@ -94,7 +87,7 @@ class PrismaMatchRepository {
     });
   }
 
-  /** Позначає «завислі» партії (після аварійної зупинки сервера) як скасовані. */
+  // партії, що лишились після падіння сервера
   async cancelStale() {
     const r = await this.prisma.match.updateMany({
       where: { status: { in: ['Waiting', 'Active'] } },

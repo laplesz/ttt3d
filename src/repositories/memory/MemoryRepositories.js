@@ -1,17 +1,13 @@
 'use strict';
-/**
- * Пакет «Інтерфейс з базою даних» — реалізація в оперативній пам'яті.
- * Має той самий інтерфейс, що й Prisma-репозиторії. Використовується в автотестах
- * та для швидкої демонстрації без PostgreSQL (STORAGE=memory). Дані зникають після перезапуску.
- */
+// Те саме, що й Prisma-репозиторії, але в пам'яті. Для тестів і STORAGE=memory.
 const { randomUUID } = require('node:crypto');
 
 class MemoryStore {
   constructor() {
-    this.players = new Map();   // id -> player
-    this.matches = new Map();   // id -> {id,status,winnerId,createdAt,endedAt}
-    this.matchPlayers = [];     // {matchId, playerId, symbol}
-    this.moves = [];            // {id, matchId, playerId, x, y, z, createdAt}
+    this.players = new Map();
+    this.matches = new Map();
+    this.matchPlayers = [];
+    this.moves = [];
   }
 }
 

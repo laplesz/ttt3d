@@ -1,13 +1,6 @@
 'use strict';
-/**
- * Пакет «Бізнес-логіка». Оркестратор ігрових сесій (ЛР №3, рис. 2–4, 7).
- *
- * GameManager тримає в пам'яті всі активні партії (асоціація 1..* з Match),
- * перевіряє чергу ходу, викликає GameLogic для перевірки правил і виграшу,
- * зберігає дані через репозиторії та розсилає події гравцям через notifier.
- *
- * notifier — об'єкт з методом send(playerId, type, payload); його реалізує WebSocketController.
- */
+// Керує всіма активними партіями: ходи, таймери, завершення, відключення гравців.
+// notifier.send(playerId, type, payload) — через нього шлемо події гравцям (це WebSocketController).
 const { Match, MatchStatus, EndReason } = require('../domain/Match');
 const { GameLogic } = require('./GameLogic');
 const Elo = require('./Elo');
@@ -16,12 +9,6 @@ const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
 const t = require('../locale/uk');
 
 class GameManager {
-  /**
-   * @param {{
-   *   matchRepository: object, playerRepository: object, notifier: {send: Function},
-   *   logic?: GameLogic, reconnectGraceMs?: number, eloK?: number, logger?: Console
-   * }} deps
-   */
   constructor({
     matchRepository, playerRepository, notifier, logic,
     reconnectGraceMs = 15000, eloK = 32, maxPieces = 3, moveLimit = 60, turnTimeMs = 0, modes, logger = console,
@@ -32,27 +19,18 @@ class GameManager {
     this.logic = logic || new GameLogic();
     this.reconnectGraceMs = reconnectGraceMs;
     this.eloK = eloK;
-    /** Доступні режими гри: id → правила (див. domain/GameModes.js). */
     this.modes = modes || buildModes({ maxPieces, moveLimit, turnTimeMs });
     this.log = logger;
 
-    /** @type {Map<string, Match>} */
-    this.matches = new Map();
-    /** playerId → matchId (партія, у якій зараз бере участь гравець) */
-    this.playerMatch = new Map();
-    /** код кімнати → matchId */
-    this.rooms = new Map();
-    /** playerId → таймер технічної поразки */
-    this.disconnectTimers = new Map();
-    /** matchId → Promise (послідовна обробка подій однієї партії) */
-    this.locks = new Map();
-    /** matchId → таймер ходу */
-    this.turnTimers = new Map();
+    this.matches = new Map();          // matchId -> Match
+    this.playerMatch = new Map();      // playerId -> matchId
+    this.rooms = new Map();            // код кімнати -> matchId
+    this.disconnectTimers = new Map(); // playerId -> таймер
+    this.locks = new Map();            // matchId -> Promise
+    this.turnTimers = new Map();       // matchId -> таймер ходу
   }
 
-  // ---------------------------------------------------------------- службові
-
-  /** Виконує fn послідовно для однієї партії, щоб два одночасні ходи не зіпсували стан. */
+  // події однієї партії обробляємо по черзі, інакше два ходи одночасно можуть зламати стан
   withLock(matchId, fn) {
     const prev = this.locks.get(matchId) || Promise.resolve();
     const next = prev.then(fn, fn);
@@ -79,14 +57,10 @@ class GameManager {
     return id ? this.matches.get(id) : null;
   }
 
-  // ---------------------------------------------------------------- створення партій
-
-  /** @returns {object|null} правила режиму або null, якщо такого режиму немає */
   getMode(modeId = DEFAULT_MODE) {
     return Object.prototype.hasOwnProperty.call(this.modes, modeId) ? this.modes[modeId] : null;
   }
 
-  /** Швидка гра: обидва гравці відомі одразу, партія стартує негайно. */
   async createMatch(playerA, playerB, modeId = DEFAULT_MODE) {
     const mode = this.getMode(modeId);
     const row = await this.matchRepository.createWaiting(mode.id);
@@ -101,7 +75,6 @@ class GameManager {
     return ServiceResult.ok(match);
   }
 
-  /** Приватна кімната: створюється з першим гравцем і чекає на другого. */
   async createRoom(player, code, modeId = DEFAULT_MODE) {
     const mode = this.getMode(modeId);
     const row = await this.matchRepository.createWaiting(mode.id);
@@ -143,13 +116,6 @@ class GameManager {
     this.broadcastState(match, 'match:start');
   }
 
-  // ---------------------------------------------------------------- хід (ProcessMove, ЛР №3 рис. 7)
-
-  /**
-   * @param {string} playerId
-   * @param {{x:number, y:number, z:number}} move MoveDto
-   * @returns {Promise<ServiceResult>}
-   */
   async processMove(playerId, move) {
     const match = this.getMatchOf(playerId);
     if (!match) return ServiceResult.fail(ErrorCodes.NOT_IN_MATCH, t.NOT_IN_MATCH);
@@ -166,12 +132,11 @@ class GameManager {
       const valid = this.logic.validateMove(match.board, x, y, z);
       if (!valid.success) return valid;
 
-      // Спочатку зберігаємо хід у БД, потім змінюємо стан у пам'яті.
-      // Зникнення найстарішої фігури окремо не зберігаємо: його однозначно відтворює порядок ходів.
+      // спершу в базу, потім у пам'ять (зниклі фігури не пишемо, їх видно з порядку ходів)
       await this.matchRepository.saveMove(match.id, playerId, { x, y, z }, match.moves.length + 1);
       match.applyMove(playerId, x, y, z);
 
-      // Лінію шукаємо вже після зникнення найстарішої фігури — рахуються лише фігури на полі.
+      // перевіряємо вже після того, як стара фігура зникла
       const line = GameLogic.findWinningLine(match.board, x, y, z);
       if (line) {
         await this.finishMatch(match, { winnerId: playerId, reason: EndReason.Win, winningLine: line });
@@ -186,12 +151,7 @@ class GameManager {
     });
   }
 
-  // ---------------------------------------------------------------- таймер ходу
-
-  /**
-   * Запускає відлік для гравця, який зараз ходить. Час рахує лише сервер: клієнт показує
-   * залишок, але не може його змінити. Не встиг — технічна поразка (EndReason.Timeout).
-   */
+  // час рахує тільки сервер, клієнт лише показує залишок
   startTurnTimer(match) {
     this.clearTurnTimer(match);
     const ms = match.rules.turnTimeMs;
@@ -201,7 +161,6 @@ class GameManager {
     const timer = setTimeout(() => {
       this.turnTimers.delete(match.id);
       this.withLock(match.id, async () => {
-        // Перевіряємо, що за цей час ніхто не походив і партія ще триває.
         if (match.status !== MatchStatus.Active || match.moves.length !== movesAtStart) return;
         const late = match.currentPlayer();
         const opp = match.opponentOf(late.id);
@@ -220,11 +179,8 @@ class GameManager {
     match.turnDeadline = null;
   }
 
-  // ---------------------------------------------------------------- завершення
-
   async finishMatch(match, { winnerId, reason, winningLine = null }) {
     const [a, b] = match.players;
-    // Рейтинг змінюється лише в рейтинговому режимі; товариські партії його не чіпають.
     let ra = a.rating; let rb = b.rating;
     if (match.rules.ranked) {
       const scoreA = winnerId === null ? 0.5 : (winnerId === a.id ? 1 : 0);
@@ -244,7 +200,7 @@ class GameManager {
       a.rating = ra;
       b.rating = rb;
     } catch (err) {
-      // Результат не збережено — рейтинг не змінюємо, але гравців однаково відпускаємо з партії.
+      // база не відповіла: рейтинг не чіпаємо, але гравців все одно відпускаємо
       this.log.error?.(`[match ${match.id.slice(0, 8)}] не вдалося зберегти результат:`, err.message);
       match.ratingChanges = null;
     }
@@ -275,7 +231,6 @@ class GameManager {
     this.matches.delete(match.id);
   }
 
-  /** Гравець сам виходить з партії: в активній грі це поразка, у кімнаті очікування — скасування. */
   async leave(playerId) {
     const match = this.getMatchOf(playerId);
     if (!match) return ServiceResult.fail(ErrorCodes.NOT_IN_MATCH, t.NOT_IN_MATCH);
@@ -289,8 +244,6 @@ class GameManager {
       return ServiceResult.ok();
     });
   }
-
-  // ---------------------------------------------------------------- розрив і відновлення з'єднання (ЛР №3, рис. 3)
 
   clearDisconnectTimer(playerId) {
     const timer = this.disconnectTimers.get(playerId);
@@ -333,7 +286,6 @@ class GameManager {
     });
   }
 
-  /** Викликається, коли гравець (знову) підключився: повертаємо його в партію, якщо вона триває. */
   async handleConnect(playerId) {
     const match = this.getMatchOf(playerId);
     if (!match) return;
@@ -357,7 +309,6 @@ class GameManager {
     });
   }
 
-  /** Під час зупинки сервера скасовуємо всі незавершені партії. */
   async shutdown() {
     for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
     this.disconnectTimers.clear();

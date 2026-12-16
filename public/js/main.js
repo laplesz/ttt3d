@@ -1,4 +1,3 @@
-// Точка входу клієнта: вхід, лобі, очікування суперника, гра.
 import { Net } from './net.js';
 import * as ui from './ui-manager.js';
 
@@ -10,13 +9,12 @@ const app = {
   net: null,
   scene: null,
   state: null,
-  pending: false,   // хід надіслано, чекаємо відповіді сервера
-  mode: null,       // обраний у лобі режим
-  deadline: null,   // performance.now(), коли закінчиться час на поточний хід
+  pending: false,   // чекаємо відповіді на хід
+  mode: null,
+  deadline: null,
 };
 
-// Зворотний відлік: сервер надсилає залишок часу, клієнт лише показує його.
-// Справжню поразку за час фіксує сервер, тож неточність годинника тут ні на що не впливає.
+// таймер тут тільки для показу, поразку за час фіксує сервер
 setInterval(() => {
   if (app.deadline === null || app.state?.status !== 'Active') { ui.renderTimer(null); return; }
   ui.renderTimer(Math.max(0, app.deadline - performance.now()), app.state.yourTurn);
@@ -44,8 +42,6 @@ async function api(path, opts) {
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 }
-
-// ---------------------------------------------------------------- вхід
 
 async function boot() {
   app.config = await api('/api/config');
@@ -110,8 +106,6 @@ async function refreshLobby() {
   return undefined;
 }
 
-// ---------------------------------------------------------------- з'єднання
-
 function connect() {
   if (app.net) return;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -139,8 +133,6 @@ function connect() {
   net.on('error', ({ message }) => ui.toast(message, { bad: true }));
   net.connect();
 }
-
-// ---------------------------------------------------------------- лобі та очікування
 
 $('#btn-quick').addEventListener('click', () => app.net.send('queue:join', { mode: app.mode }));
 $('#btn-room').addEventListener('click', () => app.net.send('room:create', { mode: app.mode }));
@@ -171,8 +163,6 @@ $('#btn-cancel-wait').addEventListener('click', () => {
   if (!$('#wait-room').hidden) app.net.send('match:leave');
   else app.net.send('queue:leave');
 });
-
-// ---------------------------------------------------------------- гра
 
 async function ensureScene() {
   if (app.scene) return;
@@ -232,7 +222,7 @@ function makeMove(i) {
 $('#btn-surrender').addEventListener('click', () => {
   if (window.confirm('Здатися? Суперникові буде зараховано перемогу.')) app.net.send('match:leave');
 });
-// «Знайти нового суперника» — у тому ж режимі, що й щойно зіграна партія.
+// шукаємо в тому ж режимі, що й минула партія
 $('#btn-again').addEventListener('click', () => {
   $('#result').hidden = true;
   app.net.send('queue:join', { mode: app.state?.rules?.mode || app.mode });

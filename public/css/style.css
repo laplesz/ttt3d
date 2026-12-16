@@ -1,4 +1,4 @@
-/* Шкільний зошит «в клітинку»: хрестики червоною ручкою, нулики — синьою. */
+/* стиль шкільного зошита в клітинку */
 :root {
   --paper: #fbfbf6;
   --grid: #d3e2f1;
@@ -65,7 +65,7 @@ input:focus { outline: none; border-bottom-color: var(--blue); background: rgba(
 .btn {
   font: inherit; font-weight: 500; cursor: pointer; text-decoration: none; display: inline-block;
   padding: 10px 18px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink);
-  border-radius: 3px 8px 4px 10px / 9px 4px 8px 3px; /* «намальовано від руки» */
+  border-radius: 3px 8px 4px 10px / 9px 4px 8px 3px; /* нерівні кути, як від руки */
 }
 .btn:hover { background: #fff; box-shadow: 3px 3px 0 var(--grid); }
 .btn:active { transform: translate(1px, 1px); box-shadow: none; }

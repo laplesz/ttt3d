@@ -1,20 +1,12 @@
 'use strict';
-/**
- * Пакет «Бізнес-логіка». Правила гри у 3D-хрестики-нулики на полі 3x3x3.
- *
- * Виграшна лінія — три однакові символи на одній прямій у просторі.
- * Таких ліній 49:
- *   27 прямих уздовж осей (по 9 для X, Y, Z),
- *   18 діагоналей у площинах (по 2 у кожному з 9 перерізів),
- *    4 просторові діагоналі куба.
- */
+// Правила поля 3x3x3. Виграшних ліній 49: 27 по осях, 18 діагоналей у шарах, 4 через увесь куб.
 const { Board3D } = require('../domain/Board3D');
 const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
 const t = require('../locale/uk');
 
 const S = Board3D.SIZE;
 
-/** Генерує всі виграшні лінії: перебираємо напрямки (dx,dy,dz) ∈ {-1,0,1}³ і стартові клітинки. */
+// перебираємо всі напрямки й стартові клітинки, лишаємо лінії, що повністю влазять у куб
 function buildWinningLines() {
   const lines = [];
   const seen = new Set();
@@ -34,7 +26,7 @@ function buildWinningLines() {
                 cells.push([cx, cy, cz]);
               }
               if (cells.length !== S) continue;
-              // Лінія та сама незалежно від напрямку обходу — відкидаємо дублікати.
+              // одна й та сама лінія в обидва боки — рахуємо раз
               const key = cells.map((c) => Board3D.index(...c)).sort((a, b) => a - b).join(',');
               if (seen.has(key)) continue;
               seen.add(key);
@@ -53,14 +45,10 @@ const WINNING_LINES = Object.freeze(buildWinningLines());
 const CENTER = Object.freeze([1, 1, 1]);
 
 class GameLogic {
-  /**
-   * @param {{forbidCenterFirstMove?: boolean}} options
-   */
   constructor(options = {}) {
     this.forbidCenterFirstMove = options.forbidCenterFirstMove ?? false;
   }
 
-  /** Перевірка формату координат (ціле число 0..2 для кожної осі). */
   static validateCoords(x, y, z) {
     if (![x, y, z].every(Board3D.inRange)) {
       return ServiceResult.fail(ErrorCodes.BAD_COORDS, t.BAD_COORDS);
@@ -68,10 +56,7 @@ class GameLogic {
     return ServiceResult.ok();
   }
 
-  /**
-   * Перевіряє, чи може символ `symbol` бути поставлений у (x,y,z).
-   * Черговість ходу перевіряє GameManager, тут — лише правила поля.
-   */
+  // тільки правила поля; чия черга — перевіряє GameManager
   validateMove(board, x, y, z) {
     const coords = GameLogic.validateCoords(x, y, z);
     if (!coords.success) return coords;
@@ -85,10 +70,7 @@ class GameLogic {
     return ServiceResult.ok();
   }
 
-  /**
-   * Шукає виграшну лінію, що проходить через останній хід (x,y,z).
-   * @returns {number[][] | null} координати трьох клітинок або null
-   */
+  // досить перевірити лінії через останній хід
   static findWinningLine(board, x, y, z) {
     const symbol = board.get(x, y, z);
     if (symbol === null) return null;
@@ -99,7 +81,6 @@ class GameLogic {
     return null;
   }
 
-  /** Нічия — усі 27 клітинок заповнені, а виграшної лінії немає. */
   static isDraw(board) {
     return board.isFull();
   }
