@@ -1,0 +1,133 @@
+'use strict';
+/**
+ * Пакет «Інтерфейс з базою даних».
+ * Репозиторії поверх PrismaClient (PostgreSQL). Усі звернення до БД ідуть лише через ці класи.
+ */
+const { PrismaClient } = require('@prisma/client');
+const { PrismaPg } = require('@prisma/adapter-pg');
+
+function createPrismaClient(databaseUrl) {
+  const adapter = new PrismaPg({ connectionString: databaseUrl });
+  return new PrismaClient({ adapter });
+}
+
+function toPlayer(row) {
+  return row && {
+    id: row.id, googleId: row.googleId, username: row.username,
+    email: row.email, rating: row.rating, createdAt: row.createdAt,
+  };
+}
+
+class PrismaPlayerRepository {
+  constructor(prisma) { this.prisma = prisma; }
+
+  async upsertByGoogleId({ googleId, username, email }) {
+    const row = await this.prisma.player.upsert({
+      where: { googleId },
+      update: { username, email },
+      create: { googleId, username, email },
+    });
+    return toPlayer(row);
+  }
+
+  async findById(id) {
+    return toPlayer(await this.prisma.player.findUnique({ where: { id } }));
+  }
+
+  async leaderboard(limit = 10) {
+    const rows = await this.prisma.player.findMany({
+      orderBy: [{ rating: 'desc' }, { createdAt: 'asc' }], take: limit,
+    });
+    return rows.map(toPlayer);
+  }
+
+  async stats(playerId) {
+    const finished = { status: 'Finished', players: { some: { playerId } } };
+    const [total, wins, draws] = await Promise.all([
+      this.prisma.match.count({ where: finished }),
+      this.prisma.match.count({ where: { ...finished, winnerId: playerId } }),
+      this.prisma.match.count({ where: { ...finished, winnerId: null } }),
+    ]);
+    return { total, wins, draws, losses: total - wins - draws };
+  }
+}
+
+class PrismaMatchRepository {
+  constructor(prisma) { this.prisma = prisma; }
+
+  async createWaiting(mode = 'pieces3') {
+    const row = await this.prisma.match.create({ data: { status: 'Waiting', mode } });
+    return { id: row.id, createdAt: row.createdAt };
+  }
+
+  async addPlayer(matchId, playerId, symbol) {
+    await this.prisma.matchPlayer.create({ data: { matchId, playerId, symbol } });
+  }
+
+  async activate(matchId) {
+    await this.prisma.match.update({ where: { id: matchId }, data: { status: 'Active' } });
+  }
+
+  async saveMove(matchId, playerId, { x, y, z }, seq) {
+    await this.prisma.move.create({ data: { matchId, playerId, seq, x, y, z } });
+  }
+
+  /**
+   * Фіксація результату в одній транзакції: статус матчу, переможець і нові рейтинги.
+   * @param {string} matchId
+   * @param {{winnerId: string|null, ratings: {playerId: string, rating: number}[]}} result
+   */
+  async finish(matchId, { winnerId, ratings }) {
+    await this.prisma.$transaction([
+      this.prisma.match.update({
+        where: { id: matchId },
+        data: { status: 'Finished', winnerId, endedAt: new Date() },
+      }),
+      ...ratings.map(({ playerId, rating }) =>
+        this.prisma.player.update({ where: { id: playerId }, data: { rating } })),
+    ]);
+  }
+
+  async cancel(matchId) {
+    await this.prisma.match.update({
+      where: { id: matchId }, data: { status: 'Canceled', endedAt: new Date() },
+    });
+  }
+
+  /** Позначає «завислі» партії (після аварійної зупинки сервера) як скасовані. */
+  async cancelStale() {
+    const r = await this.prisma.match.updateMany({
+      where: { status: { in: ['Waiting', 'Active'] } },
+      data: { status: 'Canceled', endedAt: new Date() },
+    });
+    return r.count;
+  }
+
+  async history(playerId, limit = 20) {
+    const rows = await this.prisma.match.findMany({
+      where: { status: 'Finished', players: { some: { playerId } } },
+      orderBy: { endedAt: 'desc' },
+      take: limit,
+      include: { players: { include: { player: true } }, _count: { select: { moves: true } } },
+    });
+    return rows.map((m) => {
+      const me = m.players.find((p) => p.playerId === playerId);
+      const opp = m.players.find((p) => p.playerId !== playerId);
+      return {
+        matchId: m.id,
+        endedAt: m.endedAt,
+        symbol: me ? me.symbol : null,
+        mode: m.mode,
+        opponent: opp ? opp.player.username : '—',
+        result: m.winnerId === null ? 'draw' : (m.winnerId === playerId ? 'win' : 'loss'),
+        moves: m._count.moves,
+      };
+    });
+  }
+
+  async getMoves(matchId) {
+    return this.prisma.move.findMany({ where: { matchId }, orderBy: { seq: 'asc' } });
+  }
+}
+
+module.exports = { createPrismaClient, PrismaPlayerRepository, PrismaMatchRepository };
