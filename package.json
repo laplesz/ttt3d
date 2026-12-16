@@ -14,7 +14,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
-    "test": "node --test --test-concurrency=1 --test-reporter=spec tests/*.test.js"
+    "test": "node --test --test-concurrency=1 --test-timeout=15000 --test-reporter=spec tests/*.test.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

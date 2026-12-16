@@ -254,6 +254,7 @@ class GameManager {
   }
 
   async handleDisconnect(playerId) {
+    if (this.stopping) return; // сервер зупиняється — це не гравець пішов
     const match = this.getMatchOf(playerId);
     if (!match) return;
     await this.withLock(match.id, async () => {
@@ -272,18 +273,58 @@ class GameManager {
       }
       this.send(opp.id, 'opponent:disconnected', { graceMs: this.reconnectGraceMs });
       this.send(opp.id, 'match:state', match.toStateDto(opp.id));
-      this.clearDisconnectTimer(playerId);
-      const timer = setTimeout(() => {
-        this.disconnectTimers.delete(playerId);
-        this.withLock(match.id, async () => {
-          if (match.status === MatchStatus.Active && !me.connected) {
-            await this.finishMatch(match, { winnerId: opp.id, reason: EndReason.Disconnect });
-          }
-        }).catch((err) => this.log.error?.('technical defeat failed', err));
-      }, this.reconnectGraceMs);
-      timer.unref?.();
-      this.disconnectTimers.set(playerId, timer);
+      this.waitForReturn(match, playerId);
     });
+  }
+
+  // чекаємо, поки гравець повернеться; не повернувся — технічна поразка,
+  // а якщо немає обох, то партію просто скасовуємо
+  waitForReturn(match, playerId) {
+    const me = match.getPlayer(playerId);
+    const opp = match.opponentOf(playerId);
+    this.clearDisconnectTimer(playerId);
+    const timer = setTimeout(() => {
+      this.disconnectTimers.delete(playerId);
+      this.withLock(match.id, async () => {
+        if (match.status !== MatchStatus.Active || me.connected) return;
+        if (!opp.connected) await this.cancelMatch(match);
+        else await this.finishMatch(match, { winnerId: opp.id, reason: EndReason.Disconnect });
+      }).catch((err) => this.log.error?.('technical defeat failed', err));
+    }, Math.max(this.reconnectGraceMs, 1));
+    timer.unref?.();
+    this.disconnectTimers.set(playerId, timer);
+  }
+
+  // Після перезапуску сервера піднімаємо активні партії з бази: відтворюємо всі ходи по черзі
+  // (разом із зниклими фігурами) і чекаємо, поки гравці перепідключаться.
+  async restoreActive() {
+    const rows = await this.matchRepository.loadActive();
+    let restored = 0;
+    for (const row of rows) {
+      const mode = this.getMode(row.mode);
+      const [x, o] = ['X', 'O'].map((s) => row.players.find((p) => p.symbol === s));
+      if (!mode || !x || !o) {
+        await this.matchRepository.cancel(row.id);
+        continue;
+      }
+      const match = new Match({ id: row.id, createdAt: row.createdAt, rules: mode });
+      match.addPlayer(x);
+      match.addPlayer(o);
+      match.start();
+      for (const mv of row.moves) {
+        match.applyMove(mv.playerId, mv.x, mv.y, mv.z);
+        match.passTurn();
+      }
+      for (const p of match.players) {
+        p.connected = false;
+        this.playerMatch.set(p.id, match.id);
+      }
+      this.matches.set(match.id, match);
+      this.startTurnTimer(match);
+      for (const p of match.players) this.waitForReturn(match, p.id);
+      restored += 1;
+    }
+    return restored;
   }
 
   async handleConnect(playerId) {
@@ -309,12 +350,15 @@ class GameManager {
     });
   }
 
+  // активні партії не скасовуємо — вони лишаються в базі й відновляться після запуску
   async shutdown() {
+    this.stopping = true;
     for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
     this.disconnectTimers.clear();
     for (const timer of this.turnTimers.values()) clearTimeout(timer);
     this.turnTimers.clear();
     for (const match of [...this.matches.values()]) {
+      if (match.status !== MatchStatus.Waiting) continue;
       try { await this.cancelMatch(match); } catch (err) { this.log.error?.(err); }
     }
   }

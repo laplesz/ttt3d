@@ -107,7 +107,13 @@ function createApp(config, options = {}) {
     await repos.close();
   }
 
-  return { app, server, gameManager, matchmaking, wsController, repos, close };
+  async function restore() {
+    const canceled = await matchRepository.cancelWaiting();
+    const restored = await gameManager.restoreActive();
+    return { canceled, restored };
+  }
+
+  return { app, server, gameManager, matchmaking, wsController, repos, close, restore };
 }
 
 module.exports = { createApp, createRepositories };

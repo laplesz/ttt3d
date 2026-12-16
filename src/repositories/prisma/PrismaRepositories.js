@@ -87,13 +87,29 @@ class PrismaMatchRepository {
     });
   }
 
-  // партії, що лишились після падіння сервера
-  async cancelStale() {
+  // кімнати очікування після перезапуску не відновити: код кімнати є лише в пам'яті
+  async cancelWaiting() {
     const r = await this.prisma.match.updateMany({
-      where: { status: { in: ['Waiting', 'Active'] } },
+      where: { status: 'Waiting' },
       data: { status: 'Canceled', endedAt: new Date() },
     });
     return r.count;
+  }
+
+  async loadActive() {
+    const rows = await this.prisma.match.findMany({
+      where: { status: 'Active' },
+      include: { players: { include: { player: true } }, moves: { orderBy: { seq: 'asc' } } },
+    });
+    return rows.map((m) => ({
+      id: m.id,
+      mode: m.mode,
+      createdAt: m.createdAt,
+      players: m.players.map((p) => ({
+        id: p.playerId, username: p.player.username, rating: p.player.rating, symbol: p.symbol,
+      })),
+      moves: m.moves.map(({ playerId, x, y, z }) => ({ playerId, x, y, z })),
+    }));
   }
 
   async history(playerId, limit = 20) {

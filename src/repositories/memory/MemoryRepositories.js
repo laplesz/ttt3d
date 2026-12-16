@@ -88,7 +88,27 @@ class MemoryMatchRepository {
     Object.assign(this.s.matches.get(matchId), { status: 'Canceled', endedAt: new Date() });
   }
 
-  async cancelStale() { return 0; }
+  async cancelWaiting() {
+    let n = 0;
+    for (const m of this.s.matches.values()) {
+      if (m.status === 'Waiting') { Object.assign(m, { status: 'Canceled', endedAt: new Date() }); n += 1; }
+    }
+    return n;
+  }
+
+  async loadActive() {
+    return [...this.s.matches.values()].filter((m) => m.status === 'Active').map((m) => ({
+      id: m.id,
+      mode: m.mode,
+      createdAt: m.createdAt,
+      players: this.s.matchPlayers.filter((mp) => mp.matchId === m.id).map((mp) => {
+        const p = this.s.players.get(mp.playerId);
+        return { id: p.id, username: p.username, rating: p.rating, symbol: mp.symbol };
+      }),
+      moves: this.s.moves.filter((mv) => mv.matchId === m.id).sort((a, b) => a.seq - b.seq)
+        .map(({ playerId, x, y, z }) => ({ playerId, x, y, z })),
+    }));
+  }
 
   async history(playerId, limit = 20) {
     const mine = this.s.matchPlayers.filter((mp) => mp.playerId === playerId);

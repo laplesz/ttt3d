@@ -146,6 +146,44 @@ function scenarios(label, env) {
     } finally { await ctx.close(); }
   });
 
+  test(`${label}: T30. Перезапуск сервера посеред партії: гравці перепідключаються й грають далі`, async () => {
+    const { createRepositories } = require('../src/app');
+    // у пам'яті дані живуть, лише поки живий об'єкт, тому для memory передаємо те саме сховище
+    const shared = env.STORAGE === 'postgres' ? null : { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
+    const opts = shared ? { repositories: shared } : {};
+    const grace = { RECONNECT_GRACE_MS: '2000' };
+    let { ctx, base } = await start({ ...env, ...grace }, opts);
+    try {
+      const a = await login(base, `Re${Date.now()}`);
+      const b = await login(base, `Start${Date.now()}`);
+      let ca = await client(base, a.cookie);
+      let cb = await client(base, b.cookie);
+      ca.send('queue:join'); await ca.wait('queue:waiting');
+      cb.send('queue:join'); await ca.wait('match:start'); await cb.wait('match:start');
+      ca.send('move', { x: 0, y: 0, z: 0 }); await cb.wait('match:state');
+      await ctx.close();
+
+      const port = new URL(base).port;
+      ({ ctx } = await start({ ...env, ...grace, PORT: port }, opts));
+      ctx.server.close();
+      await new Promise((r) => ctx.server.listen(Number(port), '127.0.0.1', r));
+      assert.deepEqual(await ctx.restore(), { canceled: 0, restored: 1 });
+      ca = await client(base, a.cookie);
+      await ca.wait('match:state');
+      cb = await client(base, b.cookie);
+      const s = await cb.wait('match:state');
+      assert.equal(s.board[0], 'X', 'хід до перезапуску на місці');
+      assert.equal(s.yourTurn, true);
+      await ca.wait('match:state'); // суперник повернувся
+      cb.send('move', { x: 2, y: 2, z: 2 });
+      const s2 = await ca.wait('match:state');
+      assert.equal(s2.moveCount, 2);
+      ca.close(); cb.close();
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test(`${label}: T27. Некоректний JSON і невідомий тип повідомлення не ламають сервер`, async () => {
     const { ctx, base } = await start(env);
     try {

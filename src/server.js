@@ -9,10 +9,9 @@ async function main() {
   }
   const ctx = createApp(config);
 
-  if (config.storage === 'postgres') {
-    const stale = await ctx.repos.matchRepository.cancelStale();
-    if (stale) console.info(`Скасовано незавершених партій після попереднього запуску: ${stale}`);
-  }
+  const { canceled, restored } = await ctx.restore();
+  if (restored) console.info(`Відновлено партій після перезапуску: ${restored}`);
+  if (canceled) console.info(`Скасовано кімнат очікування: ${canceled}`);
 
   ctx.server.listen(config.port, config.host, () => {
     console.info(`3D Хрестики-нулики запущено: ${config.publicUrl}`);

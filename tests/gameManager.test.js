@@ -409,3 +409,74 @@ test('T46. Таймер зупиняється, коли партія закін
   assert.equal(ends.length, 1, 'другого завершення за таймаутом немає');
   assert.equal(ends[0].payload.endReason, 'surrender');
 });
+
+// --- перезапуск сервера
+
+// новий GameManager над тим самим сховищем — як сервер після перезапуску
+function restart(ctx, { grace = 200 } = {}) {
+  const notifier = makeNotifier();
+  const gm = new GameManager({
+    matchRepository: ctx.matches, playerRepository: ctx.players, notifier,
+    logic: new GameLogic(), reconnectGraceMs: grace, logger: silent,
+  });
+  return { gm, mm: new MatchmakingService(gm), notifier };
+}
+
+test('T47. Перезапуск: активна партія відновлюється з бази разом із зниклими фігурами', async () => {
+  const ctx = await setup();
+  const { mm, gm, alice, bob } = ctx;
+  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await play(gm, { X: alice.id, O: bob.id }, [
+    ['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0], ['X', 0, 1, 2],
+  ]);
+  const before = gm.getMatchOf(alice.id).toStateDto(alice.id);
+  await gm.shutdown();
+
+  const after = restart(ctx);
+  assert.equal(await after.gm.restoreActive(), 1);
+  const s = after.gm.getMatchOf(alice.id).toStateDto(alice.id);
+  assert.deepEqual(s.board, before.board, 'поле те саме, (0,0,0) порожня');
+  assert.deepEqual(s.pieces, before.pieces);
+  assert.equal(s.turn, 'O');
+  assert.equal(s.moveCount, 7);
+
+  // гравці перепідключаються й грають далі
+  await after.gm.handleConnect(alice.id);
+  await after.gm.handleConnect(bob.id);
+  assert.ok((await after.gm.processMove(bob.id, { x: 1, y: 1, z: 1 })).success);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(after.notifier.count('match:end'), 0, 'обидва повернулись — технічної поразки немає');
+});
+
+test('T48. Перезапуск: хто не повернувся — програє; якщо не повернувся ніхто — партію скасовано', async () => {
+  const ctx = await setup();
+  await ctx.mm.joinQueue(ctx.alice); await ctx.mm.joinQueue(ctx.bob);
+  await ctx.gm.shutdown();
+  const one = restart(ctx, { grace: 60 });
+  await one.gm.restoreActive();
+  await one.gm.handleConnect(ctx.alice.id);
+  await new Promise((r) => setTimeout(r, 120));
+  const end = one.notifier.last(ctx.alice.id, 'match:end').payload;
+  assert.equal(end.winnerId, ctx.alice.id);
+  assert.equal(end.endReason, 'disconnect');
+
+  const ctx2 = await setup();
+  await ctx2.mm.joinQueue(ctx2.alice); await ctx2.mm.joinQueue(ctx2.bob);
+  await ctx2.gm.shutdown();
+  const none = restart(ctx2, { grace: 60 });
+  await none.gm.restoreActive();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal([...ctx2.store.matches.values()][0].status, 'Canceled');
+  assert.equal(none.gm.matches.size, 0);
+});
+
+test('T49. Зупинка сервера: активні партії лишаються, кімнати очікування скасовуються', async () => {
+  const ctx = await setup();
+  const carol = await ctx.players.upsertByGoogleId({ googleId: 'c', username: 'Carol', email: 'c@x' });
+  await ctx.mm.joinQueue(ctx.alice); await ctx.mm.joinQueue(ctx.bob);
+  await ctx.mm.createRoom(carol);
+  await ctx.gm.shutdown();
+  await ctx.mm.handleDisconnect(ctx.alice.id); // сокети закриваються вже після shutdown
+  const statuses = [...ctx.store.matches.values()].map((m) => m.status).sort();
+  assert.deepEqual(statuses, ['Active', 'Canceled']);
+});
