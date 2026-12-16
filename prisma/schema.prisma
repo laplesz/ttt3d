@@ -1,0 +1,93 @@
+// Схема бази даних АС «3D Хрестики-нулики» (відповідає ЛР №4, табл. 3).
+// Сутності: Player (незалежна), Match (незалежна), MatchPlayer (асоційована), Move (залежна).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MatchStatus {
+  Waiting
+  Active
+  Finished
+  Canceled
+}
+
+/// Режим гри: pieces3 — «Три фігури» (рейтинговий), classic — «Класика» (товариський).
+enum GameMode {
+  pieces3
+  classic
+}
+
+enum Symbol {
+  X
+  O
+}
+
+model Player {
+  id        String        @id @default(uuid()) @db.Uuid
+  googleId  String        @unique @db.VarChar(64)
+  username  String        @db.VarChar(64)
+  email     String        @db.VarChar(255)
+  rating    Int           @default(1000)
+  createdAt DateTime      @default(now())
+
+  matches   MatchPlayer[]
+  moves     Move[]
+  wins      Match[]       @relation("MatchWinner")
+
+  @@map("Players")
+}
+
+model Match {
+  id        String        @id @default(uuid()) @db.Uuid
+  status    MatchStatus   @default(Waiting)
+  mode      GameMode      @default(pieces3)
+  winnerId  String?       @db.Uuid
+  createdAt DateTime      @default(now())
+  endedAt   DateTime?
+
+  winner    Player?       @relation("MatchWinner", fields: [winnerId], references: [id])
+  players   MatchPlayer[]
+  moves     Move[]
+
+  @@index([status])
+  @@map("Matches")
+}
+
+model MatchPlayer {
+  matchId  String @db.Uuid
+  playerId String @db.Uuid
+  symbol   Symbol
+
+  match    Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player   Player @relation(fields: [playerId], references: [id])
+
+  @@id([matchId, playerId])
+  @@unique([matchId, symbol])
+  @@index([playerId])
+  @@map("MatchPlayers")
+}
+
+model Move {
+  id        String   @id @default(uuid()) @db.Uuid
+  matchId   String   @db.Uuid
+  playerId  String   @db.Uuid
+  /// Порядковий номер ходу в партії (1, 2, 3, ...). З лімітом фігур клітинку можна зайняти
+  /// повторно, тому унікальність тримається на номері ходу, а не на координатах.
+  seq       Int
+  x         Int
+  y         Int
+  z         Int
+  createdAt DateTime @default(now())
+
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player    Player   @relation(fields: [playerId], references: [id])
+
+  @@unique([matchId, seq])
+  @@index([matchId])
+  @@map("Moves")
+}
