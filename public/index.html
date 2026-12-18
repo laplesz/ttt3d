@@ -86,6 +86,33 @@
     </main>
 
     <!-- Лобі -->
+    <main id="screen-verify" class="screen" hidden>
+      <section class="sheet verify">
+        <h2>Підтвердіть пошту</h2>
+        <p>Ми надіслали 6-значний код на <strong id="verify-email"></strong>. Він дійсний 15 хвилин.</p>
+        <form id="form-verify" class="row">
+          <input
+            id="verify-code"
+            class="code-input"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            pattern="\d{6}"
+            maxlength="6"
+            required
+            aria-label="Код з листа"
+            placeholder="000000"
+          />
+          <button class="btn btn-ink" type="submit">Підтвердити</button>
+        </form>
+        <p id="verify-error" class="notice" role="alert" hidden></p>
+        <p class="hint">Листа немає? Перевірте папку «Спам».</p>
+        <div class="row">
+          <button id="btn-resend" class="btn" type="button">Надіслати код ще раз</button>
+          <button id="btn-verify-logout" class="btn btn-quiet" type="button">Вийти</button>
+        </div>
+      </section>
+    </main>
+
     <main id="screen-lobby" class="screen" hidden>
       <header class="topbar">
         <span class="brand">Хрестики-нулики у кубі</span>

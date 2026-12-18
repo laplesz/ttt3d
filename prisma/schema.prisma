@@ -24,14 +24,21 @@ enum Symbol {
 }
 
 model Player {
-  id           String   @id @default(uuid()) @db.Uuid
-  googleId     String?  @unique @db.VarChar(64)
-  username     String   @db.VarChar(64)
-  email        String   @unique @db.VarChar(255)
+  id              String    @id @default(uuid()) @db.Uuid
+  googleId        String?   @unique @db.VarChar(64)
+  username        String    @db.VarChar(64)
+  email           String    @unique @db.VarChar(255)
   // null — гравець входить лише через Google
-  passwordHash String?  @db.VarChar(255)
-  rating       Int      @default(1000)
-  createdAt    DateTime @default(now())
+  passwordHash    String?   @db.VarChar(255)
+  // null — пошту ще не підтверджено
+  emailVerifiedAt DateTime?
+  // код підтвердження зберігаємо лише як хеш
+  verifyCodeHash  String?   @db.VarChar(64)
+  verifyExpiresAt DateTime?
+  verifySentAt    DateTime?
+  verifyAttempts  Int       @default(0)
+  rating          Int       @default(1000)
+  createdAt       DateTime  @default(now())
 
   matches MatchPlayer[]
   moves   Move[]

@@ -32,6 +32,7 @@ const definition = {
           username: { type: 'string', example: 'Олена' },
           email: { type: 'string', example: 'olena@example.com' },
           rating: { type: 'integer', example: 1000 },
+          emailVerified: { type: 'boolean', example: true },
         },
       },
       Stats: {

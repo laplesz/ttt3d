@@ -12,6 +12,11 @@ const { rateLimit } = require('./rateLimit');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD = 8;
+const CODE_TTL_MS = 15 * 60 * 1000;
+const RESEND_AFTER_MS = 60 * 1000;
+const MAX_CODE_ATTEMPTS = 5;
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -19,9 +24,10 @@ const GOOGLE_USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const STATE_COOKIE = 'ttt_oauth_state';
 
 class AuthController {
-  constructor({ config, playerRepository, fetchImpl = globalThis.fetch, logger = console }) {
+  constructor({ config, playerRepository, mailer, fetchImpl = globalThis.fetch, logger = console }) {
     this.config = config;
     this.players = playerRepository;
+    this.mailer = mailer;
     this.fetch = fetchImpl;
     this.log = logger;
     this.limiter = rateLimit({
@@ -53,17 +59,42 @@ class AuthController {
     return pid ? this.players.findById(pid) : null;
   }
 
-  requireAuth() {
+  // verified: true — маршрут лише для тих, хто вже підтвердив пошту
+  requireAuth({ verified = false } = {}) {
     return async (req, res, next) => {
       try {
         const player = await this.playerFromToken(req.cookies?.[COOKIE_NAME]);
         if (!player) return res.status(401).json({ error: 'UNAUTHORIZED' });
+        if (verified && !player.emailVerified) {
+          return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Спершу підтвердіть пошту.' });
+        }
         req.player = player;
         return next();
       } catch (err) {
         return next(err);
       }
     };
+  }
+
+  // новий код: у базу — лише хеш, сам код — у лист
+  async sendCode(player) {
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    await this.players.setVerifyCode(player.id, {
+      codeHash: sha256(code),
+      expiresAt: new Date(Date.now() + CODE_TTL_MS),
+    });
+    try {
+      await this.mailer.send({
+        to: player.email,
+        subject: `Код підтвердження: ${code}`,
+        text: `Привіт, ${player.username}!\n\nВаш код для гри «Хрестики-нулики у кубі»: ${code}\nВін дійсний 15 хвилин.\n\nЯкщо ви не реєструвалися — просто проігноруйте цей лист.`,
+        html: `<p>Привіт, ${escapeHtml(player.username)}!</p><p>Ваш код для гри «Хрестики-нулики у кубі»:</p><p style="font-size:32px;letter-spacing:6px;font-weight:bold">${code}</p><p>Він дійсний 15 хвилин. Якщо ви не реєструвалися — просто проігноруйте цей лист.</p>`,
+      });
+      return true;
+    } catch (err) {
+      this.log.error?.('Не вдалося надіслати лист:', err.message);
+      return false;
+    }
   }
 
   router() {
@@ -128,7 +159,89 @@ class AuthController {
         if (!player)
           return fail(res, 409, 'EMAIL_TAKEN', 'Цей e-mail уже зареєстровано. Увійдіть або скористайтеся Google.');
         this.issueSession(res, player);
-        return res.status(201).json({ player: publicPlayer(player) });
+        const mailSent = await this.sendCode(player);
+        return res.status(201).json({ player: publicPlayer(player), mailSent });
+      } catch (err) {
+        return next(err);
+      }
+    });
+
+    /**
+     * @openapi
+     * /auth/verify:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Підтвердити пошту кодом з листа
+     *     security: [{ session: [] }]
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [code]
+     *             properties:
+     *               code: { type: string, example: '123456' }
+     *     responses:
+     *       200: { description: Пошту підтверджено }
+     *       400:
+     *         description: Неправильний або застарілий код
+     *         content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+     *       401: { $ref: '#/components/responses/Unauthorized' }
+     */
+    r.post('/verify', this.limiter, express.json(), this.requireAuth(), async (req, res, next) => {
+      try {
+        if (req.player.emailVerified) return res.json({ ok: true });
+        const v = await this.players.getVerification(req.player.id);
+        if (!v.verifyCodeHash || v.verifyExpiresAt < new Date()) {
+          return fail(res, 400, 'CODE_EXPIRED', 'Код застарів. Надішліть новий.');
+        }
+        if (v.verifyAttempts >= MAX_CODE_ATTEMPTS) {
+          return fail(res, 400, 'TOO_MANY_ATTEMPTS', 'Забагато невдалих спроб. Надішліть новий код.');
+        }
+        const code = String(req.body?.code || '').replace(/\s/g, '');
+        const ok =
+          /^\d{6}$/.test(code) && crypto.timingSafeEqual(Buffer.from(sha256(code)), Buffer.from(v.verifyCodeHash));
+        if (!ok) {
+          await this.players.addVerifyAttempt(req.player.id);
+          const left = MAX_CODE_ATTEMPTS - v.verifyAttempts - 1;
+          const msg = left > 0 ? `Неправильний код. Залишилось спроб: ${left}.` : 'Неправильний код. Надішліть новий.';
+          return fail(res, 400, 'WRONG_CODE', msg);
+        }
+        await this.players.markVerified(req.player.id);
+        return res.json({ ok: true });
+      } catch (err) {
+        return next(err);
+      }
+    });
+
+    /**
+     * @openapi
+     * /auth/verify/resend:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Надіслати код підтвердження ще раз
+     *     description: Не частіше ніж раз на хвилину.
+     *     security: [{ session: [] }]
+     *     responses:
+     *       200: { description: Лист надіслано }
+     *       429: { description: Зарано, зачекайте }
+     *       502: { description: Не вдалося надіслати лист }
+     */
+    r.post('/verify/resend', this.limiter, this.requireAuth(), async (req, res, next) => {
+      try {
+        if (req.player.emailVerified) return res.json({ ok: true });
+        const v = await this.players.getVerification(req.player.id);
+        const wait = v.verifySentAt ? RESEND_AFTER_MS - (Date.now() - v.verifySentAt.getTime()) : 0;
+        if (wait > 0) {
+          const sec = Math.ceil(wait / 1000);
+          res.set('Retry-After', String(sec));
+          return fail(res, 429, 'TOO_SOON', `Новий код можна надіслати через ${sec} с.`);
+        }
+        if (!(await this.sendCode(req.player))) {
+          return fail(res, 502, 'MAIL_FAILED', 'Не вдалося надіслати лист. Спробуйте пізніше.');
+        }
+        return res.json({ ok: true });
       } catch (err) {
         return next(err);
       }
@@ -178,6 +291,11 @@ class AuthController {
         }
         const player = await this.players.findById(found.id);
         this.issueSession(res, player);
+        // пошту ще не підтвердили, а старий код уже не діє — надсилаємо новий
+        if (!player.emailVerified) {
+          const v = await this.players.getVerification(player.id);
+          if (!v.verifyExpiresAt || v.verifyExpiresAt < new Date()) await this.sendCode(player);
+        }
         return res.json({ player: publicPlayer(player) });
       } catch (err) {
         return next(err);
@@ -307,6 +425,7 @@ class AuthController {
       googleId: profile.sub,
       username: String(profile.name || email.split('@')[0] || 'Гравець').slice(0, 32),
       email: email || `${profile.sub}@google.local`,
+      emailVerified: profile.email_verified === true,
     });
   }
 
@@ -332,8 +451,15 @@ class AuthController {
   }
 }
 
-function publicPlayer({ id, username, email, rating }) {
-  return { id, username, email, rating };
+function publicPlayer({ id, username, email, rating, emailVerified }) {
+  return { id, username, email, rating, emailVerified };
+}
+
+function escapeHtml(s) {
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
 }
 
 module.exports = { AuthController };

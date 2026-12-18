@@ -50,6 +50,18 @@ npm start                       # http://localhost:3000
 4. **Authorized redirect URIs**: `http://localhost:3000/auth/google/callback` (на сервері — `https://ваш-домен/auth/google/callback`).
 5. Скопіюйте Client ID і Client secret у `.env` і перезапустіть сервер.
 
+### Підтвердження пошти
+
+Після реєстрації з паролем на пошту приходить 6-значний код (дійсний 15 хвилин, 5 спроб, новий — не частіше разу
+на хвилину). Поки пошту не підтверджено, грати не можна. Вхід через Google підтверджувати не треба.
+
+- **Розробка:** листи не відправляються, а друкуються в терміналі сервера — код видно там.
+- **Справжні листи — через Brevo** (безкоштовно до 300 листів на день):
+  1. Зареєструйтеся на https://www.brevo.com.
+  2. **Senders, Domains & Dedicated IPs → Senders → Add a sender**: вкажіть свою пошту й підтвердьте її.
+  3. **SMTP & API → API Keys → Generate a new API key**.
+  4. У `.env`: `BREVO_API_KEY=...` і `MAIL_FROM=ваша-підтверджена@пошта`.
+
 ## Документація API
 
 Swagger: http://localhost:3000/api-docs (опис у форматі OpenAPI — `/api-docs.json`).

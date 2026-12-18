@@ -42,6 +42,10 @@ class WebSocketController {
           socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
           return socket.destroy();
         }
+        if (!player.emailVerified) {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          return socket.destroy();
+        }
         this.wss.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws, player));
       } catch (err) {
         this.log.error?.('upgrade failed', err);

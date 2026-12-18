@@ -28,6 +28,11 @@ function load(env = process.env) {
       clientSecret: env.GOOGLE_CLIENT_SECRET || '',
     },
     devLogin: bool(env.DEV_LOGIN, false),
+    mail: {
+      brevoApiKey: env.BREVO_API_KEY || '',
+      from: env.MAIL_FROM || '',
+      fromName: env.MAIL_FROM_NAME || 'Хрестики-нулики у кубі',
+    },
     // скільки спроб входу / реєстрації з одного IP за 10 хвилин
     authRateLimit: int(env.AUTH_RATE_LIMIT, 20),
     // за проксі (Render, nginx) справжній IP клієнта береться із заголовка X-Forwarded-For

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const WebSocket = require('ws');
 const { load } = require('../src/config/config');
-const { createApp } = require('../src/app');
+const { createApp, createRepositories } = require('../src/app');
 const { createToken, verifyToken } = require('../src/controllers/session');
 
 const silent = { info() {}, warn() {}, error() {} };
@@ -70,6 +70,25 @@ function client(base, cookie) {
     ws.on('open', () => resolve(api));
   });
 }
+
+// замість справжньої пошти складаємо листи в масив
+function captureMailer() {
+  const sent = [];
+  return {
+    sent,
+    send: async (mail) => {
+      sent.push(mail);
+    },
+    lastCode: () => sent.at(-1).subject.match(/\d{6}/)[0],
+  };
+}
+
+const postJson = (base, path, body, cookie) =>
+  fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+    body: JSON.stringify(body ?? {}),
+  });
 
 function scenarios(label, env) {
   test(`${label}: T23. Неавторизований доступ до API та WebSocket заборонено`, async () => {
@@ -176,7 +195,6 @@ function scenarios(label, env) {
   });
 
   test(`${label}: T30. Перезапуск сервера посеред партії: гравці перепідключаються й грають далі`, async () => {
-    const { createRepositories } = require('../src/app');
     // у пам'яті дані живуть, лише поки живий об'єкт, тому для memory передаємо те саме сховище
     const shared =
       env.STORAGE === 'postgres' ? null : { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
@@ -262,6 +280,44 @@ function scenarios(label, env) {
       assert.equal(wrong.status, 401);
       assert.equal(nobody.status, 401);
       assert.equal((await wrong.json()).message, (await nobody.json()).message, 'не підказуємо, чи існує акаунт');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test(`${label}: T55. Підтвердження пошти: без коду грати не можна, з правильним кодом — можна`, async () => {
+    const mailer = captureMailer();
+    const { ctx, base } = await start(env, { mailer });
+    try {
+      const email = `verify${Date.now()}@ex.com`;
+      const reg = await postJson(base, '/auth/register', { username: 'Нова', email, password: 'password123' });
+      assert.equal(reg.status, 201);
+      assert.equal((await reg.json()).mailSent, true);
+      const cookie = reg.headers.get('set-cookie').split(';')[0];
+      assert.equal(mailer.sent.length, 1);
+      assert.equal(mailer.sent[0].to, email);
+      assert.ok(!mailer.sent[0].html.includes('undefined'));
+
+      const me = await (await fetch(`${base}/api/me`, { headers: { Cookie: cookie } })).json();
+      assert.equal(me.player.emailVerified, false);
+      assert.equal((await fetch(`${base}/api/me/history`, { headers: { Cookie: cookie } })).status, 403);
+      await assert.rejects(client(base, cookie), /403/, 'без підтвердження WebSocket закритий');
+
+      const wrong = await postJson(
+        base,
+        '/auth/verify',
+        { code: '000000' === mailer.lastCode() ? '111111' : '000000' },
+        cookie,
+      );
+      assert.equal(wrong.status, 400);
+      assert.match((await wrong.json()).message, /Залишилось спроб: 4/);
+
+      assert.equal((await postJson(base, '/auth/verify', { code: mailer.lastCode() }, cookie)).status, 200);
+      const me2 = await (await fetch(`${base}/api/me`, { headers: { Cookie: cookie } })).json();
+      assert.equal(me2.player.emailVerified, true);
+      const c = await client(base, cookie);
+      await c.wait('hello');
+      c.close();
     } finally {
       await ctx.close();
     }
@@ -403,6 +459,7 @@ test("T52. Google: новий гравець, прив'язка до акаун�
     profile = { sub: 'g-1', name: 'Danylo V', email: 'Danylo@gmail.com', email_verified: true };
     const linked = await googleLogin();
     assert.equal(linked.player.id, registered.id, 'той самий акаунт');
+    assert.equal(linked.player.emailVerified, true, 'Google підтвердив пошту');
     assert.equal(linked.player.username, 'Данило', "ім'я з реєстрації не перезаписується");
     assert.equal((await googleLogin()).player.id, registered.id, 'повторний вхід через Google');
 
@@ -448,4 +505,83 @@ test('T54. Swagger: документація API доступна й опису�
   } finally {
     await ctx.close();
   }
+});
+
+test('T56. Код: 5 невдалих спроб — блок, повторна відправка не частіше разу на хвилину, новий код працює', async () => {
+  const mailer = captureMailer();
+  const repos = { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
+  const { ctx, base } = await start({}, { mailer, repositories: repos });
+  try {
+    const reg = await postJson(base, '/auth/register', {
+      username: 'Тест',
+      email: 'limit@ex.com',
+      password: 'password123',
+    });
+    const cookie = reg.headers.get('set-cookie').split(';')[0];
+    const good = mailer.lastCode();
+    const bad = good === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) assert.equal((await postJson(base, '/auth/verify', { code: bad }, cookie)).status, 400);
+    const blocked = await postJson(base, '/auth/verify', { code: good }, cookie);
+    assert.equal((await blocked.json()).error, 'TOO_MANY_ATTEMPTS', 'навіть правильний код уже не приймається');
+
+    const soon = await postJson(base, '/auth/verify/resend', {}, cookie);
+    assert.equal(soon.status, 429);
+    assert.ok(Number(soon.headers.get('retry-after')) > 0);
+
+    const player = await repos.playerRepository.findByEmail('limit@ex.com');
+    repos.playerRepository.s.players.get(player.id).verifySentAt = new Date(Date.now() - 61_000); // «минула хвилина»
+    assert.equal((await postJson(base, '/auth/verify/resend', {}, cookie)).status, 200);
+    assert.equal(mailer.sent.length, 2);
+    assert.equal((await postJson(base, '/auth/verify', { code: mailer.lastCode() }, cookie)).status, 200);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('T57. Код застарів: при вході паролем автоматично надсилається новий', async () => {
+  const mailer = captureMailer();
+  const repos = { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
+  const { ctx, base } = await start({}, { mailer, repositories: repos });
+  try {
+    const reg = await postJson(base, '/auth/register', {
+      username: 'Пізно',
+      email: 'late@ex.com',
+      password: 'password123',
+    });
+    const cookie = reg.headers.get('set-cookie').split(';')[0];
+    const id = (await repos.playerRepository.findByEmail('late@ex.com')).id;
+    repos.playerRepository.s.players.get(id).verifyExpiresAt = new Date(Date.now() - 1000);
+    assert.equal(
+      (await (await postJson(base, '/auth/verify', { code: mailer.lastCode() }, cookie)).json()).error,
+      'CODE_EXPIRED',
+    );
+
+    const login = await postJson(base, '/auth/login', { email: 'late@ex.com', password: 'password123' });
+    assert.equal(login.status, 200);
+    assert.equal(mailer.sent.length, 2, 'новий лист');
+    const cookie2 = login.headers.get('set-cookie').split(';')[0];
+    assert.equal((await postJson(base, '/auth/verify', { code: mailer.lastCode() }, cookie2)).status, 200);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('T58. Лист через Brevo: правильний запит до API', async () => {
+  const { BrevoMailer } = require('../src/services/mailer');
+  let req;
+  const m = new BrevoMailer({
+    apiKey: 'key-123',
+    from: 'game@ex.com',
+    fromName: 'Гра',
+    fetchImpl: async (url, opts) => {
+      req = { url, opts };
+      return { ok: true };
+    },
+  });
+  await m.send({ to: 'a@b.com', subject: 'Код: 123456', text: 't', html: '<p>h</p>' });
+  assert.equal(req.url, 'https://api.brevo.com/v3/smtp/email');
+  assert.equal(req.opts.headers['api-key'], 'key-123');
+  const body = JSON.parse(req.opts.body);
+  assert.deepEqual(body.to, [{ email: 'a@b.com' }]);
+  assert.equal(body.sender.email, 'game@ex.com');
 });

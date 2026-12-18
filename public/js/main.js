@@ -150,11 +150,78 @@ $('#btn-logout').addEventListener('click', async () => {
 
 async function enter(me) {
   app.me = me.player;
+  if (!me.player.emailVerified) return showVerify();
   ui.renderProfile(me);
   ui.show('lobby');
   connect();
   refreshLobby();
+  return undefined;
 }
+
+// ---- підтвердження пошти
+
+let resendTimer = null;
+function resendCooldown(sec) {
+  const btn = $('#btn-resend');
+  clearInterval(resendTimer);
+  let left = sec;
+  const tick = () => {
+    btn.disabled = left > 0;
+    btn.textContent = left > 0 ? `Надіслати ще раз (${left} с)` : 'Надіслати код ще раз';
+    if (left-- <= 0) clearInterval(resendTimer);
+  };
+  tick();
+  resendTimer = setInterval(tick, 1000);
+}
+
+function showVerify() {
+  $('#verify-email').textContent = app.me.email;
+  $('#form-verify').reset();
+  $('#verify-error').hidden = true;
+  ui.show('verify');
+  resendCooldown(60);
+  $('#verify-code').focus();
+}
+
+function verifyError(text) {
+  $('#verify-error').textContent = text;
+  $('#verify-error').hidden = false;
+}
+
+$('#form-verify').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/auth/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: $('#verify-code').value }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    verifyError(data.message || 'Не вдалося перевірити код.');
+    return;
+  }
+  clearInterval(resendTimer);
+  enter(await api('/api/me'));
+});
+
+$('#btn-resend').addEventListener('click', async () => {
+  const res = await fetch('/auth/verify/resend', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) {
+    $('#verify-error').hidden = true;
+    ui.toast('Новий код надіслано.');
+    resendCooldown(60);
+  } else {
+    verifyError(data.message || 'Не вдалося надіслати лист.');
+    if (res.status === 429) resendCooldown(Number(res.headers.get('retry-after')) || 60);
+  }
+});
+
+$('#btn-verify-logout').addEventListener('click', async () => {
+  clearInterval(resendTimer);
+  await fetch('/auth/logout', { method: 'POST' });
+  showLogin();
+});
 
 async function refreshLobby() {
   const [me, h, l] = await Promise.all([api('/api/me'), api('/api/me/history'), api('/api/leaderboard')]);

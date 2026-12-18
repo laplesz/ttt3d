@@ -405,6 +405,16 @@ a:focus-visible {
   max-width: 640px;
   margin: 10vh 0 0;
 }
+.verify {
+  max-width: 520px;
+  margin: 10vh 0 0;
+}
+.code-input {
+  font-family: var(--display);
+  font-size: 32px;
+  letter-spacing: 0.3em;
+  flex: 0 1 220px;
+}
 .code {
   font-family: var(--display);
   font-size: 72px;

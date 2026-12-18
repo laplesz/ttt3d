@@ -13,6 +13,7 @@ const { MatchmakingService } = require('./logic/MatchmakingService');
 const { buildModes, DEFAULT_MODE } = require('./domain/GameModes');
 const swaggerUi = require('swagger-ui-express');
 const { buildSpec } = require('./docs/openapi');
+const { createMailer } = require('./services/mailer');
 
 function createRepositories(config) {
   if (config.storage === 'postgres') {
@@ -48,7 +49,8 @@ function createApp(config, options = {}) {
   const { playerRepository, matchRepository } = repos;
 
   const modes = buildModes({ maxPieces: config.maxPieces, moveLimit: config.moveLimit, turnTimeMs: config.turnTimeMs });
-  const authController = new AuthController({ config, playerRepository, fetchImpl: options.fetchImpl, logger });
+  const mailer = options.mailer || createMailer(config, { logger, fetchImpl: options.fetchImpl });
+  const authController = new AuthController({ config, playerRepository, mailer, fetchImpl: options.fetchImpl, logger });
   const wsController = new WebSocketController({ authController, playerRepository, logger });
   const gameManager = new GameManager({
     matchRepository,
@@ -112,6 +114,7 @@ function createApp(config, options = {}) {
   app.use('/auth', authController.router());
 
   const requireAuth = authController.requireAuth();
+  const requireVerified = authController.requireAuth({ verified: true });
   /**
    * @openapi
    * /api/me:
@@ -134,8 +137,8 @@ function createApp(config, options = {}) {
   app.get('/api/me', requireAuth, async (req, res, next) => {
     try {
       const stats = await playerRepository.stats(req.player.id);
-      const { id, username, email, rating, createdAt } = req.player;
-      res.json({ player: { id, username, email, rating, createdAt }, stats });
+      const { id, username, email, rating, createdAt, emailVerified } = req.player;
+      res.json({ player: { id, username, email, rating, createdAt, emailVerified }, stats });
     } catch (err) {
       next(err);
     }
@@ -160,7 +163,7 @@ function createApp(config, options = {}) {
    *                   items: { $ref: '#/components/schemas/HistoryItem' }
    *       401: { $ref: '#/components/responses/Unauthorized' }
    */
-  app.get('/api/me/history', requireAuth, async (req, res, next) => {
+  app.get('/api/me/history', requireVerified, async (req, res, next) => {
     try {
       res.json({ history: await matchRepository.history(req.player.id, 20) });
     } catch (err) {
@@ -192,7 +195,7 @@ function createApp(config, options = {}) {
    *                       rating: { type: integer }
    *       401: { $ref: '#/components/responses/Unauthorized' }
    */
-  app.get('/api/leaderboard', requireAuth, async (req, res, next) => {
+  app.get('/api/leaderboard', requireVerified, async (req, res, next) => {
     try {
       const top = await playerRepository.leaderboard(10);
       res.json({ leaderboard: top.map(({ id, username, rating }) => ({ id, username, rating })) });

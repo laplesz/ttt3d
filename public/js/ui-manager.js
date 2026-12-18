@@ -1,6 +1,6 @@
 const $ = (sel) => document.querySelector(sel);
 
-export const SCREENS = ['login', 'lobby', 'wait', 'game'];
+export const SCREENS = ['login', 'verify', 'lobby', 'wait', 'game'];
 
 export function show(screen) {
   for (const s of SCREENS) $(`#screen-${s}`).hidden = s !== screen;

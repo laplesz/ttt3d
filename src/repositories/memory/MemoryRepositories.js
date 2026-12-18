@@ -14,8 +14,16 @@ class MemoryStore {
 // гравець без хешу пароля
 function pub(p) {
   if (!p) return null;
-  const { passwordHash: _hash, ...rest } = p;
-  return rest;
+  const {
+    passwordHash: _h,
+    emailVerifiedAt,
+    verifyCodeHash: _c,
+    verifyExpiresAt: _e,
+    verifySentAt: _s,
+    verifyAttempts: _a,
+    ...rest
+  } = p;
+  return { ...rest, emailVerified: Boolean(emailVerifiedAt) };
 }
 
 class MemoryPlayerRepository {
@@ -30,7 +38,7 @@ class MemoryPlayerRepository {
         return pub(p);
       }
     }
-    return this.create({ googleId, username, email });
+    return this.create({ googleId, username, email, emailVerified: true });
   }
 
   async findById(id) {
@@ -46,16 +54,53 @@ class MemoryPlayerRepository {
     return p ? { ...p } : null;
   }
 
-  async create({ username, email, passwordHash = null, googleId = null }) {
+  async create({ username, email, passwordHash = null, googleId = null, emailVerified = false }) {
     if ([...this.s.players.values()].some((p) => p.email === email)) return null;
-    const p = { id: randomUUID(), googleId, username, email, passwordHash, rating: 1000, createdAt: new Date() };
+    const p = {
+      id: randomUUID(),
+      googleId,
+      username,
+      email,
+      passwordHash,
+      rating: 1000,
+      createdAt: new Date(),
+      emailVerifiedAt: emailVerified ? new Date() : null,
+      verifyCodeHash: null,
+      verifyExpiresAt: null,
+      verifySentAt: null,
+      verifyAttempts: 0,
+    };
     this.s.players.set(p.id, p);
     return pub(p);
   }
 
   async linkGoogle(id, googleId) {
-    this.s.players.get(id).googleId = googleId;
+    Object.assign(this.s.players.get(id), { googleId, emailVerifiedAt: new Date(), verifyCodeHash: null });
     return pub(this.s.players.get(id));
+  }
+
+  async getVerification(id) {
+    const p = this.s.players.get(id);
+    if (!p) return null;
+    const { emailVerifiedAt, verifyCodeHash, verifyExpiresAt, verifySentAt, verifyAttempts } = p;
+    return { emailVerifiedAt, verifyCodeHash, verifyExpiresAt, verifySentAt, verifyAttempts };
+  }
+
+  async setVerifyCode(id, { codeHash, expiresAt }) {
+    Object.assign(this.s.players.get(id), {
+      verifyCodeHash: codeHash,
+      verifyExpiresAt: expiresAt,
+      verifySentAt: new Date(),
+      verifyAttempts: 0,
+    });
+  }
+
+  async addVerifyAttempt(id) {
+    this.s.players.get(id).verifyAttempts += 1;
+  }
+
+  async markVerified(id) {
+    Object.assign(this.s.players.get(id), { emailVerifiedAt: new Date(), verifyCodeHash: null, verifyAttempts: 0 });
   }
 
   async leaderboard(limit = 10) {

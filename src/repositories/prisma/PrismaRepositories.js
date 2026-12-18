@@ -17,6 +17,7 @@ function toPlayer(row) {
       email: row.email,
       rating: row.rating,
       createdAt: row.createdAt,
+      emailVerified: Boolean(row.emailVerifiedAt),
     }
   );
 }
@@ -30,7 +31,7 @@ class PrismaPlayerRepository {
     const row = await this.prisma.player.upsert({
       where: { googleId },
       update: { username, email },
-      create: { googleId, username, email },
+      create: { googleId, username, email, emailVerifiedAt: new Date() },
     });
     return toPlayer(row);
   }
@@ -50,17 +51,53 @@ class PrismaPlayerRepository {
   }
 
   // null, якщо такий e-mail уже є (могли зареєструватися одночасно)
-  async create({ username, email, passwordHash = null, googleId = null }) {
+  async create({ username, email, passwordHash = null, googleId = null, emailVerified = false }) {
+    const emailVerifiedAt = emailVerified ? new Date() : null;
     try {
-      return toPlayer(await this.prisma.player.create({ data: { username, email, passwordHash, googleId } }));
+      return toPlayer(
+        await this.prisma.player.create({ data: { username, email, passwordHash, googleId, emailVerifiedAt } }),
+      );
     } catch (err) {
       if (err.code === 'P2002') return null;
       throw err;
     }
   }
 
+  // Google підтвердив пошту — отже, вона підтверджена й у нас
   async linkGoogle(id, googleId) {
-    return toPlayer(await this.prisma.player.update({ where: { id }, data: { googleId } }));
+    const data = { googleId, emailVerifiedAt: new Date(), verifyCodeHash: null, verifyExpiresAt: null };
+    return toPlayer(await this.prisma.player.update({ where: { id }, data }));
+  }
+
+  async getVerification(id) {
+    return this.prisma.player.findUnique({
+      where: { id },
+      select: {
+        emailVerifiedAt: true,
+        verifyCodeHash: true,
+        verifyExpiresAt: true,
+        verifySentAt: true,
+        verifyAttempts: true,
+      },
+    });
+  }
+
+  async setVerifyCode(id, { codeHash, expiresAt }) {
+    await this.prisma.player.update({
+      where: { id },
+      data: { verifyCodeHash: codeHash, verifyExpiresAt: expiresAt, verifySentAt: new Date(), verifyAttempts: 0 },
+    });
+  }
+
+  async addVerifyAttempt(id) {
+    await this.prisma.player.update({ where: { id }, data: { verifyAttempts: { increment: 1 } } });
+  }
+
+  async markVerified(id) {
+    await this.prisma.player.update({
+      where: { id },
+      data: { emailVerifiedAt: new Date(), verifyCodeHash: null, verifyExpiresAt: null, verifyAttempts: 0 },
+    });
   }
 
   async leaderboard(limit = 10) {
