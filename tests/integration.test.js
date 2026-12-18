@@ -152,7 +152,9 @@ function scenarios(label, env) {
     const shared = env.STORAGE === 'postgres' ? null : { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
     const opts = shared ? { repositories: shared } : {};
     const grace = { RECONNECT_GRACE_MS: '2000' };
-    let { ctx, base } = await start({ ...env, ...grace }, opts);
+    const first = await start({ ...env, ...grace }, opts);
+    const { base } = first;
+    let { ctx } = first;
     try {
       const a = await login(base, `Re${Date.now()}`);
       const b = await login(base, `Start${Date.now()}`);
