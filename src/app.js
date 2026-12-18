@@ -11,6 +11,8 @@ const { GameManager } = require('./logic/GameManager');
 const { GameLogic } = require('./logic/GameLogic');
 const { MatchmakingService } = require('./logic/MatchmakingService');
 const { buildModes, DEFAULT_MODE } = require('./domain/GameModes');
+const swaggerUi = require('swagger-ui-express');
+const { buildSpec } = require('./docs/openapi');
 
 function createRepositories(config) {
   if (config.storage === 'postgres') {
@@ -66,8 +68,35 @@ function createApp(config, options = {}) {
   if (config.trustProxy) app.set('trust proxy', 1);
   app.use(cookieParser());
 
+  const spec = buildSpec();
+  app.get('/api-docs.json', (req, res) => res.json(spec));
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(spec, { customSiteTitle: 'API — 3D Хрестики-нулики' }));
+
+  /**
+   * @openapi
+   * /healthz:
+   *   get:
+   *     tags: [Службове]
+   *     summary: Чи живий сервер
+   *     responses:
+   *       200:
+   *         description: Сервер працює
+   *         content:
+   *           application/json:
+   *             example: { status: ok, storage: postgres, uptime: 42.1 }
+   */
   app.get('/healthz', (req, res) => res.json({ status: 'ok', storage: config.storage, uptime: process.uptime() }));
 
+  /**
+   * @openapi
+   * /api/config:
+   *   get:
+   *     tags: [Службове]
+   *     summary: Налаштування для клієнта (способи входу, режими гри)
+   *     responses:
+   *       200:
+   *         description: Налаштування
+   */
   app.get('/api/config', (req, res) =>
     res.json({
       googleEnabled: authController.googleEnabled,
@@ -83,6 +112,25 @@ function createApp(config, options = {}) {
   app.use('/auth', authController.router());
 
   const requireAuth = authController.requireAuth();
+  /**
+   * @openapi
+   * /api/me:
+   *   get:
+   *     tags: [Гравець]
+   *     summary: Мій профіль і статистика
+   *     security: [{ session: [] }]
+   *     responses:
+   *       200:
+   *         description: Профіль
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 player: { $ref: '#/components/schemas/Player' }
+   *                 stats: { $ref: '#/components/schemas/Stats' }
+   *       401: { $ref: '#/components/responses/Unauthorized' }
+   */
   app.get('/api/me', requireAuth, async (req, res, next) => {
     try {
       const stats = await playerRepository.stats(req.player.id);
@@ -92,6 +140,26 @@ function createApp(config, options = {}) {
       next(err);
     }
   });
+  /**
+   * @openapi
+   * /api/me/history:
+   *   get:
+   *     tags: [Гравець]
+   *     summary: 20 останніх завершених партій
+   *     security: [{ session: [] }]
+   *     responses:
+   *       200:
+   *         description: Історія
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 history:
+   *                   type: array
+   *                   items: { $ref: '#/components/schemas/HistoryItem' }
+   *       401: { $ref: '#/components/responses/Unauthorized' }
+   */
   app.get('/api/me/history', requireAuth, async (req, res, next) => {
     try {
       res.json({ history: await matchRepository.history(req.player.id, 20) });
@@ -99,6 +167,31 @@ function createApp(config, options = {}) {
       next(err);
     }
   });
+  /**
+   * @openapi
+   * /api/leaderboard:
+   *   get:
+   *     tags: [Гравець]
+   *     summary: 10 гравців з найвищим рейтингом
+   *     security: [{ session: [] }]
+   *     responses:
+   *       200:
+   *         description: Таблиця лідерів
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 leaderboard:
+   *                   type: array
+   *                   items:
+   *                     type: object
+   *                     properties:
+   *                       id: { type: string, format: uuid }
+   *                       username: { type: string }
+   *                       rating: { type: integer }
+   *       401: { $ref: '#/components/responses/Unauthorized' }
+   */
   app.get('/api/leaderboard', requireAuth, async (req, res, next) => {
     try {
       const top = await playerRepository.leaderboard(10);

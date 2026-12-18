@@ -50,6 +50,11 @@ npm start                       # http://localhost:3000
 4. **Authorized redirect URIs**: `http://localhost:3000/auth/google/callback` (на сервері — `https://ваш-домен/auth/google/callback`).
 5. Скопіюйте Client ID і Client secret у `.env` і перезапустіть сервер.
 
+## Документація API
+
+Swagger: http://localhost:3000/api-docs (опис у форматі OpenAPI — `/api-docs.json`).
+Маршрути описано коментарями `@openapi` поруч із кодом, загальна частина — у `src/docs/openapi.js`.
+
 ## Якість коду
 
 ```bash

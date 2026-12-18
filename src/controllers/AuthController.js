@@ -70,6 +70,41 @@ class AuthController {
     const r = express.Router();
     const fail = (res, status, error, message) => res.status(status).json({ error, message });
 
+    /**
+     * @openapi
+     * /auth/register:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Реєстрація з e-mail і паролем
+     *     description: Після успішної реєстрації одразу ставить cookie сесії.
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [username, email, password]
+     *             properties:
+     *               username: { type: string, minLength: 2, maxLength: 32, example: Олена }
+     *               email: { type: string, example: olena@example.com }
+     *               password: { type: string, minLength: 8, example: correct horse }
+     *     responses:
+     *       201:
+     *         description: Зареєстровано
+     *         content:
+     *           application/json:
+     *             schema:
+     *               type: object
+     *               properties:
+     *                 player: { $ref: '#/components/schemas/Player' }
+     *       400:
+     *         description: Некоректне ім'я, e-mail або короткий пароль
+     *         content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+     *       409:
+     *         description: Такий e-mail уже зареєстровано
+     *         content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+     *       429: { $ref: '#/components/responses/TooManyRequests' }
+     */
     r.post('/register', this.limiter, express.json(), async (req, res, next) => {
       const username = String(req.body?.username || '').trim();
       const email = String(req.body?.email || '')
@@ -99,6 +134,36 @@ class AuthController {
       }
     });
 
+    /**
+     * @openapi
+     * /auth/login:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Вхід за e-mail і паролем
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [email, password]
+     *             properties:
+     *               email: { type: string, example: olena@example.com }
+     *               password: { type: string, example: correct horse }
+     *     responses:
+     *       200:
+     *         description: Успішно, cookie сесії встановлено
+     *         content:
+     *           application/json:
+     *             schema:
+     *               type: object
+     *               properties:
+     *                 player: { $ref: '#/components/schemas/Player' }
+     *       401:
+     *         description: Неправильний e-mail або пароль
+     *         content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+     *       429: { $ref: '#/components/responses/TooManyRequests' }
+     */
     r.post('/login', this.limiter, express.json(), async (req, res, next) => {
       const email = String(req.body?.email || '')
         .trim()
@@ -119,6 +184,16 @@ class AuthController {
       }
     });
 
+    /**
+     * @openapi
+     * /auth/google:
+     *   get:
+     *     tags: [Вхід]
+     *     summary: Вхід через Google (перенаправляє на сторінку Google)
+     *     description: Відкривайте в браузері, а не через «Try it out» — це перенаправлення.
+     *     responses:
+     *       302: { description: Перенаправлення на accounts.google.com }
+     */
     r.get('/google', (req, res) => {
       if (!this.googleEnabled) return res.redirect('/?error=google_not_configured');
       const state = crypto.randomBytes(16).toString('hex');
@@ -134,6 +209,18 @@ class AuthController {
       return res.redirect(`${GOOGLE_AUTH_URL}?${params}`);
     });
 
+    /**
+     * @openapi
+     * /auth/google/callback:
+     *   get:
+     *     tags: [Вхід]
+     *     summary: Сюди Google повертає користувача після входу
+     *     parameters:
+     *       - { in: query, name: code, schema: { type: string } }
+     *       - { in: query, name: state, schema: { type: string } }
+     *     responses:
+     *       302: { description: На головну (успіх) або на /?error=... }
+     */
     r.get('/google/callback', async (req, res) => {
       const { code, state, error } = req.query;
       const expectedState = req.cookies?.[STATE_COOKIE];
@@ -152,6 +239,23 @@ class AuthController {
       }
     });
 
+    /**
+     * @openapi
+     * /auth/dev:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Тестовий вхід за іменем (лише якщо DEV_LOGIN=true)
+     *     requestBody:
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             properties:
+     *               name: { type: string, example: Тарас }
+     *     responses:
+     *       200: { description: Успішно }
+     *       404: { description: Тестовий вхід вимкнено }
+     */
     r.post('/dev', express.json(), async (req, res, next) => {
       if (!this.config.devLogin) return res.status(404).json({ error: 'NOT_FOUND' });
       const name = String(req.body?.name || '').trim();
@@ -171,6 +275,15 @@ class AuthController {
       }
     });
 
+    /**
+     * @openapi
+     * /auth/logout:
+     *   post:
+     *     tags: [Вхід]
+     *     summary: Вихід (видаляє cookie сесії)
+     *     responses:
+     *       200: { description: Готово }
+     */
     r.post('/logout', (req, res) => {
       res.clearCookie(COOKIE_NAME, { path: '/' });
       res.json({ ok: true });

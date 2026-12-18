@@ -433,3 +433,19 @@ test('T53. Пароль зберігається як хеш scrypt із сіл�
   assert.equal(await verifyPassword('wrong', a), false);
   assert.equal(await verifyPassword('secret-pass', 'garbage'), false);
 });
+
+test('T54. Swagger: документація API доступна й описує всі маршрути', async () => {
+  const { ctx, base } = await start();
+  try {
+    const spec = await (await fetch(`${base}/api-docs.json`)).json();
+    assert.equal(spec.openapi, '3.0.3');
+    for (const p of ['/auth/register', '/auth/login', '/api/me', '/api/me/history', '/api/leaderboard']) {
+      assert.ok(spec.paths[p], `немає ${p}`);
+    }
+    const page = await fetch(`${base}/api-docs/`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /swagger-ui/);
+  } finally {
+    await ctx.close();
+  }
+});
