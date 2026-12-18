@@ -20,7 +20,11 @@ export class Net extends EventTarget {
     });
     ws.addEventListener('message', (e) => {
       let msg;
-      try { msg = JSON.parse(e.data); } catch { return; }
+      try {
+        msg = JSON.parse(e.data);
+      } catch {
+        return;
+      }
       this.emit('message', msg);
       this.emit(msg.type, msg);
     });

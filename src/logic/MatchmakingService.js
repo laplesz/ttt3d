@@ -24,7 +24,10 @@ class MatchmakingService {
     let removed = false;
     for (const [id, q] of this.queues) {
       const rest = q.filter((p) => p.id !== playerId);
-      if (rest.length !== q.length) { this.queues.set(id, rest); removed = true; }
+      if (rest.length !== q.length) {
+        this.queues.set(id, rest);
+        removed = true;
+      }
     }
     return removed;
   }
@@ -75,7 +78,14 @@ class MatchmakingService {
   async joinRoom(player, code) {
     if (this.isBusy(player.id)) {
       const own = this.gm.getMatchOf(player.id);
-      if (own && own.code && own.code === String(code || '').trim().toUpperCase()) {
+      if (
+        own &&
+        own.code &&
+        own.code ===
+          String(code || '')
+            .trim()
+            .toUpperCase()
+      ) {
         return ServiceResult.fail(ErrorCodes.OWN_ROOM, t.OWN_ROOM);
       }
       return ServiceResult.fail(ErrorCodes.ALREADY_IN_MATCH, t.ALREADY_IN_MATCH);

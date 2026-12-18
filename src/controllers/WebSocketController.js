@@ -52,7 +52,10 @@ class WebSocketController {
 
     this.heartbeat = setInterval(() => {
       for (const ws of this.wss.clients) {
-        if (ws.isAlive === false) { ws.terminate(); continue; }
+        if (ws.isAlive === false) {
+          ws.terminate();
+          continue;
+        }
         ws.isAlive = false;
         ws.ping();
       }
@@ -63,7 +66,9 @@ class WebSocketController {
   onConnection(ws, player) {
     const playerId = player.id;
     ws.isAlive = true;
-    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
 
     // нова вкладка того ж гравця закриває стару
     const previous = this.sockets.get(playerId);
@@ -80,10 +85,17 @@ class WebSocketController {
 
     ws.on('message', (raw) => {
       const now = Date.now();
-      if (now - rate.windowStart > 1000) { rate.windowStart = now; rate.count = 0; }
+      if (now - rate.windowStart > 1000) {
+        rate.windowStart = now;
+        rate.count = 0;
+      }
       if (++rate.count > MAX_MESSAGES_PER_SECOND) return;
       let msg;
-      try { msg = JSON.parse(raw.toString()); } catch { msg = null; }
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        msg = null;
+      }
       if (!msg || typeof msg.type !== 'string') {
         this.sendError(playerId, ErrorCodes.BAD_REQUEST, t.BAD_REQUEST);
         return;
@@ -120,11 +132,21 @@ class WebSocketController {
 
     let result;
     switch (msg.type) {
-      case 'queue:join': result = await this.matchmaking.joinQueue(player, msg.mode); break;
-      case 'queue:leave': result = this.matchmaking.leaveQueue(playerId); break;
-      case 'room:create': result = await this.matchmaking.createRoom(player, msg.mode); break;
-      case 'room:join': result = await this.matchmaking.joinRoom(player, msg.code); break;
-      case 'match:leave': result = await this.gameManager.leave(playerId); break;
+      case 'queue:join':
+        result = await this.matchmaking.joinQueue(player, msg.mode);
+        break;
+      case 'queue:leave':
+        result = this.matchmaking.leaveQueue(playerId);
+        break;
+      case 'room:create':
+        result = await this.matchmaking.createRoom(player, msg.mode);
+        break;
+      case 'room:join':
+        result = await this.matchmaking.joinRoom(player, msg.code);
+        break;
+      case 'match:leave':
+        result = await this.gameManager.leave(playerId);
+        break;
       case 'state:get': {
         const match = this.gameManager.getMatchOf(playerId);
         this.send(playerId, 'match:state', match ? match.toStateDto(playerId) : { status: null });

@@ -10,8 +10,17 @@ const t = require('../locale/uk');
 
 class GameManager {
   constructor({
-    matchRepository, playerRepository, notifier, logic,
-    reconnectGraceMs = 15000, eloK = 32, maxPieces = 3, moveLimit = 60, turnTimeMs = 0, modes, logger = console,
+    matchRepository,
+    playerRepository,
+    notifier,
+    logic,
+    reconnectGraceMs = 15000,
+    eloK = 32,
+    maxPieces = 3,
+    moveLimit = 60,
+    turnTimeMs = 0,
+    modes,
+    logger = console,
   }) {
     this.matchRepository = matchRepository;
     this.playerRepository = playerRepository;
@@ -22,12 +31,12 @@ class GameManager {
     this.modes = modes || buildModes({ maxPieces, moveLimit, turnTimeMs });
     this.log = logger;
 
-    this.matches = new Map();          // matchId -> Match
-    this.playerMatch = new Map();      // playerId -> matchId
-    this.rooms = new Map();            // код кімнати -> matchId
+    this.matches = new Map(); // matchId -> Match
+    this.playerMatch = new Map(); // playerId -> matchId
+    this.rooms = new Map(); // код кімнати -> matchId
     this.disconnectTimers = new Map(); // playerId -> таймер
-    this.locks = new Map();            // matchId -> Promise
-    this.turnTimers = new Map();       // matchId -> таймер ходу
+    this.locks = new Map(); // matchId -> Promise
+    this.turnTimers = new Map(); // matchId -> таймер ходу
   }
 
   // події однієї партії обробляємо по черзі, інакше два ходи одночасно можуть зламати стан
@@ -36,7 +45,9 @@ class GameManager {
     const next = prev.then(fn, fn);
     const tail = next.catch(() => {});
     this.locks.set(matchId, tail);
-    tail.then(() => { if (this.locks.get(matchId) === tail) this.locks.delete(matchId); });
+    tail.then(() => {
+      if (this.locks.get(matchId) === tail) this.locks.delete(matchId);
+    });
     return next;
   }
 
@@ -89,7 +100,11 @@ class GameManager {
   }
 
   async joinRoom(player, code) {
-    const matchId = this.rooms.get(String(code || '').trim().toUpperCase());
+    const matchId = this.rooms.get(
+      String(code || '')
+        .trim()
+        .toUpperCase(),
+    );
     const match = matchId && this.matches.get(matchId);
     if (!match || match.status !== MatchStatus.Waiting) {
       return ServiceResult.fail(ErrorCodes.ROOM_NOT_FOUND, t.ROOM_NOT_FOUND);
@@ -112,7 +127,9 @@ class GameManager {
     match.start();
     await this.matchRepository.activate(match.id);
     this.startTurnTimer(match);
-    this.log.info?.(`[match ${match.id.slice(0, 8)}] start (${match.rules.mode}): ${match.players.map((p) => `${p.username}(${p.symbol})`).join(' vs ')}`);
+    this.log.info?.(
+      `[match ${match.id.slice(0, 8)}] start (${match.rules.mode}): ${match.players.map((p) => `${p.username}(${p.symbol})`).join(' vs ')}`,
+    );
     this.broadcastState(match, 'match:start');
   }
 
@@ -181,9 +198,10 @@ class GameManager {
 
   async finishMatch(match, { winnerId, reason, winningLine = null }) {
     const [a, b] = match.players;
-    let ra = a.rating; let rb = b.rating;
+    let ra = a.rating;
+    let rb = b.rating;
     if (match.rules.ranked) {
-      const scoreA = winnerId === null ? 0.5 : (winnerId === a.id ? 1 : 0);
+      const scoreA = winnerId === null ? 0.5 : winnerId === a.id ? 1 : 0;
       [ra, rb] = Elo.update(a.rating, b.rating, scoreA, this.eloK);
       match.ratingChanges = {
         [a.id]: { before: a.rating, after: ra },
@@ -195,7 +213,12 @@ class GameManager {
     try {
       await this.matchRepository.finish(match.id, {
         winnerId,
-        ratings: match.rules.ranked ? [{ playerId: a.id, rating: ra }, { playerId: b.id, rating: rb }] : [],
+        ratings: match.rules.ranked
+          ? [
+              { playerId: a.id, rating: ra },
+              { playerId: b.id, rating: rb },
+            ]
+          : [],
       });
       a.rating = ra;
       b.rating = rb;
@@ -205,7 +228,9 @@ class GameManager {
       match.ratingChanges = null;
     }
 
-    this.log.info?.(`[match ${match.id.slice(0, 8)}] end: ${reason}, winner=${winnerId ? match.getPlayer(winnerId).username : 'draw'}`);
+    this.log.info?.(
+      `[match ${match.id.slice(0, 8)}] end: ${reason}, winner=${winnerId ? match.getPlayer(winnerId).username : 'draw'}`,
+    );
     this.broadcastState(match, 'match:end');
     this.release(match);
   }
@@ -283,14 +308,17 @@ class GameManager {
     const me = match.getPlayer(playerId);
     const opp = match.opponentOf(playerId);
     this.clearDisconnectTimer(playerId);
-    const timer = setTimeout(() => {
-      this.disconnectTimers.delete(playerId);
-      this.withLock(match.id, async () => {
-        if (match.status !== MatchStatus.Active || me.connected) return;
-        if (!opp.connected) await this.cancelMatch(match);
-        else await this.finishMatch(match, { winnerId: opp.id, reason: EndReason.Disconnect });
-      }).catch((err) => this.log.error?.('technical defeat failed', err));
-    }, Math.max(this.reconnectGraceMs, 1));
+    const timer = setTimeout(
+      () => {
+        this.disconnectTimers.delete(playerId);
+        this.withLock(match.id, async () => {
+          if (match.status !== MatchStatus.Active || me.connected) return;
+          if (!opp.connected) await this.cancelMatch(match);
+          else await this.finishMatch(match, { winnerId: opp.id, reason: EndReason.Disconnect });
+        }).catch((err) => this.log.error?.('technical defeat failed', err));
+      },
+      Math.max(this.reconnectGraceMs, 1),
+    );
     timer.unref?.();
     this.disconnectTimers.set(playerId, timer);
   }
@@ -359,7 +387,11 @@ class GameManager {
     this.turnTimers.clear();
     for (const match of [...this.matches.values()]) {
       if (match.status !== MatchStatus.Waiting) continue;
-      try { await this.cancelMatch(match); } catch (err) { this.log.error?.(err); }
+      try {
+        await this.cancelMatch(match);
+      } catch (err) {
+        this.log.error?.(err);
+      }
     }
   }
 }

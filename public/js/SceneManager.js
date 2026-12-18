@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const GAP = 1.5;   // відстань між клітинками
+const GAP = 1.5; // відстань між клітинками
 const CELL = 0.62;
 const RED = 0xc8323a;
 const BLUE = 0x1f4fb8;
@@ -34,8 +34,8 @@ export class SceneManager {
 
     this.buildFrame();
     this.cells = [];
-    this.marks = [];   // X/O або null
-    this.dying = [];   // ті, що зараз зникають
+    this.marks = []; // X/O або null
+    this.dying = []; // ті, що зараз зникають
     this.buildCells();
     this.winLine = null;
     this.hovered = -1;
@@ -51,11 +51,17 @@ export class SceneManager {
   buildFrame() {
     const half = GAP * 1.5;
     const mat = new THREE.LineBasicMaterial({ color: INK, transparent: true, opacity: 0.35 });
-    const outer = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(half * 2, half * 2, half * 2)), mat);
+    const outer = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(half * 2, half * 2, half * 2)),
+      mat,
+    );
     this.scene.add(outer);
     const layerMat = new THREE.LineBasicMaterial({ color: BLUE, transparent: true, opacity: 0.18 });
     for (const y of [-GAP / 2, GAP / 2]) {
-      const plane = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(half * 2, half * 2)), layerMat);
+      const plane = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(half * 2, half * 2)),
+        layerMat,
+      );
       plane.rotation.x = -Math.PI / 2;
       plane.position.y = y;
       this.scene.add(plane);
@@ -70,7 +76,10 @@ export class SceneManager {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.copy(pos(x, y, z));
       mesh.userData.index = i;
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: BLUE, transparent: true, opacity: 0.45 }));
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        new THREE.LineBasicMaterial({ color: BLUE, transparent: true, opacity: 0.45 }),
+      );
       mesh.add(edges);
       this.scene.add(mesh);
       this.cells.push(mesh);
@@ -82,8 +91,10 @@ export class SceneManager {
     const mat = new THREE.MeshStandardMaterial({ color: RED, roughness: 0.5, transparent: true });
     const g = new THREE.Group();
     const bar = new THREE.BoxGeometry(0.95, 0.16, 0.16);
-    const a = new THREE.Mesh(bar, mat); a.rotation.z = Math.PI / 4;
-    const b = new THREE.Mesh(bar, mat); b.rotation.z = -Math.PI / 4;
+    const a = new THREE.Mesh(bar, mat);
+    a.rotation.z = Math.PI / 4;
+    const b = new THREE.Mesh(bar, mat);
+    b.rotation.z = -Math.PI / 4;
     g.add(a, b);
     g.userData = { symbol: 'X', mat };
     return g;
@@ -129,11 +140,15 @@ export class SceneManager {
   }
 
   setWinningLine(line) {
-    if (this.winLine) { this.scene.remove(this.winLine); this.winLine = null; }
+    if (this.winLine) {
+      this.scene.remove(this.winLine);
+      this.winLine = null;
+    }
     for (const m of this.marks) if (m) m.scale.setScalar(1);
     if (!line) return;
     const [a, , c] = line;
-    const p1 = pos(...a); const p2 = pos(...c);
+    const p1 = pos(...a);
+    const p2 = pos(...c);
     const dir = p2.clone().sub(p1);
     const len = dir.length() + 0.9;
     const cyl = new THREE.Mesh(
@@ -150,12 +165,14 @@ export class SceneManager {
   setHover(i) {
     if (this.hovered >= 0) {
       const m = this.cells[this.hovered].material;
-      m.opacity = 0.35; m.color.set(0xbfd3ea);
+      m.opacity = 0.35;
+      m.color.set(0xbfd3ea);
     }
     this.hovered = i;
     if (i >= 0) {
       const m = this.cells[i].material;
-      m.opacity = 0.8; m.color.set(0x8fb0e6);
+      m.opacity = 0.8;
+      m.color.set(0x8fb0e6);
     }
   }
 
@@ -183,7 +200,10 @@ export class SceneManager {
     }
     this.dying = this.dying.filter((m) => {
       const k = (t - m.userData.dyingSince) / 0.3;
-      if (k >= 1) { this.scene.remove(m); return false; }
+      if (k >= 1) {
+        this.scene.remove(m);
+        return false;
+      }
       m.quaternion.copy(this.camera.quaternion);
       m.scale.setScalar(1 - k);
       return true;

@@ -14,7 +14,11 @@ const { buildModes, DEFAULT_MODE } = require('./domain/GameModes');
 
 function createRepositories(config) {
   if (config.storage === 'postgres') {
-    const { createPrismaClient, PrismaPlayerRepository, PrismaMatchRepository } = require('./repositories/prisma/PrismaRepositories');
+    const {
+      createPrismaClient,
+      PrismaPlayerRepository,
+      PrismaMatchRepository,
+    } = require('./repositories/prisma/PrismaRepositories');
     if (!config.databaseUrl) throw new Error('STORAGE=postgres потребує змінної DATABASE_URL');
     const prisma = createPrismaClient(config.databaseUrl);
     return {
@@ -23,7 +27,11 @@ function createRepositories(config) {
       close: () => prisma.$disconnect(),
     };
   }
-  const { MemoryStore, MemoryPlayerRepository, MemoryMatchRepository } = require('./repositories/memory/MemoryRepositories');
+  const {
+    MemoryStore,
+    MemoryPlayerRepository,
+    MemoryMatchRepository,
+  } = require('./repositories/memory/MemoryRepositories');
   const store = new MemoryStore();
   return {
     playerRepository: new MemoryPlayerRepository(store),
@@ -55,18 +63,22 @@ function createApp(config, options = {}) {
 
   const app = express();
   app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', 1);
   app.use(cookieParser());
 
   app.get('/healthz', (req, res) => res.json({ status: 'ok', storage: config.storage, uptime: process.uptime() }));
 
-  app.get('/api/config', (req, res) => res.json({
-    googleEnabled: authController.googleEnabled,
-    devLogin: config.devLogin,
-    forbidCenterFirstMove: config.forbidCenterFirstMove,
-    modes: Object.values(modes),
-    defaultMode: DEFAULT_MODE,
-    reconnectGraceMs: config.reconnectGraceMs,
-  }));
+  app.get('/api/config', (req, res) =>
+    res.json({
+      googleEnabled: authController.googleEnabled,
+      passwordAuth: true,
+      devLogin: config.devLogin,
+      forbidCenterFirstMove: config.forbidCenterFirstMove,
+      modes: Object.values(modes),
+      defaultMode: DEFAULT_MODE,
+      reconnectGraceMs: config.reconnectGraceMs,
+    }),
+  );
 
   app.use('/auth', authController.router());
 
@@ -76,16 +88,24 @@ function createApp(config, options = {}) {
       const stats = await playerRepository.stats(req.player.id);
       const { id, username, email, rating, createdAt } = req.player;
       res.json({ player: { id, username, email, rating, createdAt }, stats });
-    } catch (err) { next(err); }
+    } catch (err) {
+      next(err);
+    }
   });
   app.get('/api/me/history', requireAuth, async (req, res, next) => {
-    try { res.json({ history: await matchRepository.history(req.player.id, 20) }); } catch (err) { next(err); }
+    try {
+      res.json({ history: await matchRepository.history(req.player.id, 20) });
+    } catch (err) {
+      next(err);
+    }
   });
   app.get('/api/leaderboard', requireAuth, async (req, res, next) => {
     try {
       const top = await playerRepository.leaderboard(10);
       res.json({ leaderboard: top.map(({ id, username, rating }) => ({ id, username, rating })) });
-    } catch (err) { next(err); }
+    } catch (err) {
+      next(err);
+    }
   });
 
   // three.js віддаємо з node_modules, без CDN

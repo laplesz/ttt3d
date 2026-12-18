@@ -9,14 +9,22 @@ function createPrismaClient(databaseUrl) {
 }
 
 function toPlayer(row) {
-  return row && {
-    id: row.id, googleId: row.googleId, username: row.username,
-    email: row.email, rating: row.rating, createdAt: row.createdAt,
-  };
+  return (
+    row && {
+      id: row.id,
+      googleId: row.googleId,
+      username: row.username,
+      email: row.email,
+      rating: row.rating,
+      createdAt: row.createdAt,
+    }
+  );
 }
 
 class PrismaPlayerRepository {
-  constructor(prisma) { this.prisma = prisma; }
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
 
   async upsertByGoogleId({ googleId, username, email }) {
     const row = await this.prisma.player.upsert({
@@ -31,9 +39,34 @@ class PrismaPlayerRepository {
     return toPlayer(await this.prisma.player.findUnique({ where: { id } }));
   }
 
+  async findByGoogleId(googleId) {
+    return toPlayer(await this.prisma.player.findUnique({ where: { googleId } }));
+  }
+
+  // єдиний метод, що повертає хеш пароля — він потрібен лише для перевірки при вході
+  async findByEmail(email) {
+    const row = await this.prisma.player.findUnique({ where: { email } });
+    return row && { ...toPlayer(row), passwordHash: row.passwordHash };
+  }
+
+  // null, якщо такий e-mail уже є (могли зареєструватися одночасно)
+  async create({ username, email, passwordHash = null, googleId = null }) {
+    try {
+      return toPlayer(await this.prisma.player.create({ data: { username, email, passwordHash, googleId } }));
+    } catch (err) {
+      if (err.code === 'P2002') return null;
+      throw err;
+    }
+  }
+
+  async linkGoogle(id, googleId) {
+    return toPlayer(await this.prisma.player.update({ where: { id }, data: { googleId } }));
+  }
+
   async leaderboard(limit = 10) {
     const rows = await this.prisma.player.findMany({
-      orderBy: [{ rating: 'desc' }, { createdAt: 'asc' }], take: limit,
+      orderBy: [{ rating: 'desc' }, { createdAt: 'asc' }],
+      take: limit,
     });
     return rows.map(toPlayer);
   }
@@ -50,7 +83,9 @@ class PrismaPlayerRepository {
 }
 
 class PrismaMatchRepository {
-  constructor(prisma) { this.prisma = prisma; }
+  constructor(prisma) {
+    this.prisma = prisma;
+  }
 
   async createWaiting(mode = 'pieces3') {
     const row = await this.prisma.match.create({ data: { status: 'Waiting', mode } });
@@ -77,13 +112,15 @@ class PrismaMatchRepository {
         data: { status: 'Finished', winnerId, endedAt: new Date() },
       }),
       ...ratings.map(({ playerId, rating }) =>
-        this.prisma.player.update({ where: { id: playerId }, data: { rating } })),
+        this.prisma.player.update({ where: { id: playerId }, data: { rating } }),
+      ),
     ]);
   }
 
   async cancel(matchId) {
     await this.prisma.match.update({
-      where: { id: matchId }, data: { status: 'Canceled', endedAt: new Date() },
+      where: { id: matchId },
+      data: { status: 'Canceled', endedAt: new Date() },
     });
   }
 
@@ -106,7 +143,10 @@ class PrismaMatchRepository {
       mode: m.mode,
       createdAt: m.createdAt,
       players: m.players.map((p) => ({
-        id: p.playerId, username: p.player.username, rating: p.player.rating, symbol: p.symbol,
+        id: p.playerId,
+        username: p.player.username,
+        rating: p.player.rating,
+        symbol: p.symbol,
       })),
       moves: m.moves.map(({ playerId, x, y, z }) => ({ playerId, x, y, z })),
     }));
@@ -128,7 +168,7 @@ class PrismaMatchRepository {
         symbol: me ? me.symbol : null,
         mode: m.mode,
         opponent: opp ? opp.player.username : '—',
-        result: m.winnerId === null ? 'draw' : (m.winnerId === playerId ? 'win' : 'loss'),
+        result: m.winnerId === null ? 'draw' : m.winnerId === playerId ? 'win' : 'loss',
         moves: m._count.moves,
       };
     });

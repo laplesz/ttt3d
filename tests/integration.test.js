@@ -11,8 +11,12 @@ const silent = { info() {}, warn() {}, error() {} };
 
 async function start(extraEnv = {}, options = {}) {
   const config = load({
-    PORT: '0', DEV_LOGIN: 'true', SESSION_SECRET: 'test-secret', RECONNECT_GRACE_MS: '0',
-    STORAGE: 'memory', ...extraEnv,
+    PORT: '0',
+    DEV_LOGIN: 'true',
+    SESSION_SECRET: 'test-secret',
+    RECONNECT_GRACE_MS: '0',
+    STORAGE: 'memory',
+    ...extraEnv,
   });
   const ctx = createApp(config, { logger: silent, ...options });
   await new Promise((r) => ctx.server.listen(0, '127.0.0.1', r));
@@ -22,7 +26,9 @@ async function start(extraEnv = {}, options = {}) {
 
 async function login(base, name) {
   const res = await fetch(`${base}/auth/dev`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
   });
   assert.equal(res.status, 200);
   const cookie = res.headers.get('set-cookie').split(';')[0];
@@ -50,7 +56,13 @@ function client(base, cookie) {
         if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
         return new Promise((res, rej) => {
           const timer = setTimeout(() => rej(new Error(`timeout waiting for ${type}`)), ms);
-          waiters.push({ type, resolve: (m) => { clearTimeout(timer); res(m); } });
+          waiters.push({
+            type,
+            resolve: (m) => {
+              clearTimeout(timer);
+              res(m);
+            },
+          });
         });
       },
       close: () => ws.close(),
@@ -65,7 +77,9 @@ function scenarios(label, env) {
     try {
       assert.equal((await fetch(`${base}/api/me`)).status, 401);
       await assert.rejects(client(base, 'ttt_session=forged.token'), /401/);
-    } finally { await ctx.close(); }
+    } finally {
+      await ctx.close();
+    }
   });
 
   test(`${label}: T24. Дві вкладки: повна партія через WebSocket, перемога X, статистика в API`, async () => {
@@ -75,7 +89,8 @@ function scenarios(label, env) {
       const b = await login(base, `Bob${Date.now()}`);
       const ca = await client(base, a.cookie);
       const cb = await client(base, b.cookie);
-      await ca.wait('hello'); await cb.wait('hello');
+      await ca.wait('hello');
+      await cb.wait('hello');
 
       ca.send('queue:join');
       await ca.wait('queue:waiting');
@@ -89,10 +104,16 @@ function scenarios(label, env) {
       ca.send('move', { x: 'a', y: 0, z: 9 });
       assert.equal((await ca.wait('move:rejected')).code, 'BAD_COORDS');
 
-      const moves = [[ca, 0, 0, 0], [cb, 0, 2, 2], [ca, 1, 0, 0], [cb, 1, 2, 2]];
+      const moves = [
+        [ca, 0, 0, 0],
+        [cb, 0, 2, 2],
+        [ca, 1, 0, 0],
+        [cb, 1, 2, 2],
+      ];
       for (const [c, x, y, z] of moves) {
         c.send('move', { x, y, z });
-        await ca.wait('match:state'); await cb.wait('match:state');
+        await ca.wait('match:state');
+        await cb.wait('match:state');
       }
       ca.send('move', { x: 2, y: 0, z: 0 });
       const endA = await ca.wait('match:end');
@@ -108,8 +129,11 @@ function scenarios(label, env) {
       assert.equal(hist.history[0].moves, 5);
       const lb = await (await fetch(`${base}/api/leaderboard`, { headers: { Cookie: b.cookie } })).json();
       assert.ok(lb.leaderboard.some((p) => p.id === a.player.id && p.rating === 1016));
-      ca.close(); cb.close();
-    } finally { await ctx.close(); }
+      ca.close();
+      cb.close();
+    } finally {
+      await ctx.close();
+    }
   });
 
   test(`${label}: T25. Закриття вкладки під час гри → технічна перемога суперника`, async () => {
@@ -122,13 +146,16 @@ function scenarios(label, env) {
       ca.send('room:create');
       const { code } = await ca.wait('room:created');
       cb.send('room:join', { code });
-      await ca.wait('match:start'); await cb.wait('match:start');
+      await ca.wait('match:start');
+      await cb.wait('match:start');
       ca.close();
       const end = await cb.wait('match:end');
       assert.equal(end.winnerId, b.player.id);
       assert.equal(end.endReason, 'disconnect');
       cb.close();
-    } finally { await ctx.close(); }
+    } finally {
+      await ctx.close();
+    }
   });
 
   test(`${label}: T26. Друга вкладка того ж гравця витісняє першу`, async () => {
@@ -143,13 +170,16 @@ function scenarios(label, env) {
       assert.equal(await closed, 4000);
       await c2.wait('hello');
       c2.close();
-    } finally { await ctx.close(); }
+    } finally {
+      await ctx.close();
+    }
   });
 
   test(`${label}: T30. Перезапуск сервера посеред партії: гравці перепідключаються й грають далі`, async () => {
     const { createRepositories } = require('../src/app');
     // у пам'яті дані живуть, лише поки живий об'єкт, тому для memory передаємо те саме сховище
-    const shared = env.STORAGE === 'postgres' ? null : { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
+    const shared =
+      env.STORAGE === 'postgres' ? null : { ...createRepositories(load({ STORAGE: 'memory' })), close: async () => {} };
     const opts = shared ? { repositories: shared } : {};
     const grace = { RECONNECT_GRACE_MS: '2000' };
     const first = await start({ ...env, ...grace }, opts);
@@ -160,9 +190,13 @@ function scenarios(label, env) {
       const b = await login(base, `Start${Date.now()}`);
       let ca = await client(base, a.cookie);
       let cb = await client(base, b.cookie);
-      ca.send('queue:join'); await ca.wait('queue:waiting');
-      cb.send('queue:join'); await ca.wait('match:start'); await cb.wait('match:start');
-      ca.send('move', { x: 0, y: 0, z: 0 }); await cb.wait('match:state');
+      ca.send('queue:join');
+      await ca.wait('queue:waiting');
+      cb.send('queue:join');
+      await ca.wait('match:start');
+      await cb.wait('match:start');
+      ca.send('move', { x: 0, y: 0, z: 0 });
+      await cb.wait('match:state');
       await ctx.close();
 
       const port = new URL(base).port;
@@ -180,7 +214,54 @@ function scenarios(label, env) {
       cb.send('move', { x: 2, y: 2, z: 2 });
       const s2 = await ca.wait('match:state');
       assert.equal(s2.moveCount, 2);
-      ca.close(); cb.close();
+      ca.close();
+      cb.close();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test(`${label}: T50. Реєстрація й вхід за e-mail і паролем`, async () => {
+    const { ctx, base } = await start(env);
+    try {
+      const email = `Olena${Date.now()}@Example.com`;
+      const post = (path, body, cookie) =>
+        fetch(`${base}${path}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+          body: JSON.stringify(body),
+        });
+
+      const reg = await post('/auth/register', { username: 'Олена', email, password: 'correct horse' });
+      assert.equal(reg.status, 201);
+      const body = await reg.json();
+      assert.equal(body.player.email, email.toLowerCase(), 'e-mail зберігається малими літерами');
+      assert.equal(body.player.passwordHash, undefined, 'хеш пароля не віддаємо клієнту');
+      const cookie = reg.headers.get('set-cookie').split(';')[0];
+      const me = await (await fetch(`${base}/api/me`, { headers: { Cookie: cookie } })).json();
+      assert.equal(me.player.username, 'Олена');
+
+      assert.equal(
+        (await post('/auth/register', { username: 'Інша', email: email.toUpperCase(), password: '12345678' })).status,
+        409,
+      );
+      const weak = await post('/auth/register', { username: 'Ок', email: `x${Date.now()}@ex.com`, password: '123' });
+      assert.equal(weak.status, 400);
+      assert.equal((await weak.json()).error, 'WEAK_PASSWORD');
+      assert.equal(
+        (await post('/auth/register', { username: 'Ок', email: 'не-email', password: '12345678' })).status,
+        400,
+      );
+
+      const ok = await post('/auth/login', { email, password: 'correct horse' });
+      assert.equal(ok.status, 200);
+      assert.ok(ok.headers.get('set-cookie').startsWith('ttt_session='));
+
+      const wrong = await post('/auth/login', { email, password: 'wrong password' });
+      const nobody = await post('/auth/login', { email: `nobody${Date.now()}@ex.com`, password: 'whatever1' });
+      assert.equal(wrong.status, 401);
+      assert.equal(nobody.status, 401);
+      assert.equal((await wrong.json()).message, (await nobody.json()).message, 'не підказуємо, чи існує акаунт');
     } finally {
       await ctx.close();
     }
@@ -202,7 +283,9 @@ function scenarios(label, env) {
       const health = await (await fetch(`${base}/healthz`)).json();
       assert.equal(health.status, 'ok');
       c.close();
-    } finally { await ctx.close(); }
+    } finally {
+      await ctx.close();
+    }
   });
 }
 
@@ -232,7 +315,10 @@ test('T29. Google OAuth: callback обмінює код, створює грав
     }
     return { ok: true, json: async () => ({ sub: 'g-123', name: 'Dmytro V', email: 'd@gmail.com' }) };
   };
-  const { ctx, base } = await start({ GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'sec', DEV_LOGIN: 'false' }, { fetchImpl: fakeFetch });
+  const { ctx, base } = await start(
+    { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'sec', DEV_LOGIN: 'false' },
+    { fetchImpl: fakeFetch },
+  );
   try {
     const cfg = await (await fetch(`${base}/api/config`)).json();
     assert.equal(cfg.googleEnabled, true);
@@ -244,15 +330,106 @@ test('T29. Google OAuth: callback обмінює код, створює грав
     const state = loc.searchParams.get('state');
     const stateCookie = r1.headers.get('set-cookie').split(';')[0];
 
-    const bad = await fetch(`${base}/auth/google/callback?code=abc&state=wrong`, { redirect: 'manual', headers: { Cookie: stateCookie } });
+    const bad = await fetch(`${base}/auth/google/callback?code=abc&state=wrong`, {
+      redirect: 'manual',
+      headers: { Cookie: stateCookie },
+    });
     assert.match(bad.headers.get('location'), /error=bad_state/);
 
-    const r2 = await fetch(`${base}/auth/google/callback?code=abc&state=${state}`, { redirect: 'manual', headers: { Cookie: stateCookie } });
+    const r2 = await fetch(`${base}/auth/google/callback?code=abc&state=${state}`, {
+      redirect: 'manual',
+      headers: { Cookie: stateCookie },
+    });
     assert.equal(r2.headers.get('location'), '/');
-    const session = r2.headers.getSetCookie().find((c) => c.startsWith('ttt_session=')).split(';')[0];
+    const session = r2.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('ttt_session='))
+      .split(';')[0];
     const me = await (await fetch(`${base}/api/me`, { headers: { Cookie: session } })).json();
     assert.equal(me.player.username, 'Dmytro V');
     assert.equal(calls.length, 2);
     assert.equal((await fetch(`${base}/auth/dev`, { method: 'POST' })).status, 404, 'тестовий вхід вимкнено');
-  } finally { await ctx.close(); }
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('T51. Захист від підбору пароля: після ліміту спроб — 429', async () => {
+  const { ctx, base } = await start({ AUTH_RATE_LIMIT: '3' });
+  try {
+    const attempt = () =>
+      fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'a@b.com', password: 'guess-guess' }),
+      });
+    for (let i = 0; i < 3; i++) assert.equal((await attempt()).status, 401);
+    const blocked = await attempt();
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("T52. Google: новий гравець, прив'язка до акаунта з тим самим e-mail, відмова для непідтвердженого e-mail", async () => {
+  let profile;
+  const fakeFetch = async (url) => {
+    if (String(url).includes('/token')) return { ok: true, json: async () => ({ access_token: 'at' }) };
+    return { ok: true, json: async () => profile };
+  };
+  const { ctx, base } = await start({ GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'sec' }, { fetchImpl: fakeFetch });
+  const googleLogin = async () => {
+    const r1 = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+    const state = new URL(r1.headers.get('location')).searchParams.get('state');
+    const stateCookie = r1.headers.get('set-cookie').split(';')[0];
+    const r2 = await fetch(`${base}/auth/google/callback?code=c&state=${state}`, {
+      redirect: 'manual',
+      headers: { Cookie: stateCookie },
+    });
+    const session = r2.headers.getSetCookie().find((c) => c.startsWith('ttt_session='));
+    if (!session) return { location: r2.headers.get('location') };
+    const me = await (await fetch(`${base}/api/me`, { headers: { Cookie: session.split(';')[0] } })).json();
+    return { location: r2.headers.get('location'), player: me.player };
+  };
+  try {
+    const reg = await fetch(`${base}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Данило', email: 'danylo@gmail.com', password: 'password123' }),
+    });
+    const registered = (await reg.json()).player;
+
+    profile = { sub: 'g-1', name: 'Danylo V', email: 'Danylo@gmail.com', email_verified: true };
+    const linked = await googleLogin();
+    assert.equal(linked.player.id, registered.id, 'той самий акаунт');
+    assert.equal(linked.player.username, 'Данило', "ім'я з реєстрації не перезаписується");
+    assert.equal((await googleLogin()).player.id, registered.id, 'повторний вхід через Google');
+
+    profile = { sub: 'g-2', name: 'Нова Людина', email: 'new@gmail.com', email_verified: true };
+    const created = await googleLogin();
+    assert.equal(created.player.username, 'Нова Людина');
+
+    await fetch(`${base}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'Хтось', email: 'victim@gmail.com', password: 'password123' }),
+    });
+    profile = { sub: 'g-3', name: 'Зловмисник', email: 'victim@gmail.com', email_verified: false };
+    assert.match((await googleLogin()).location, /error=email_taken/, "непідтверджений e-mail не прив'язуємо");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('T53. Пароль зберігається як хеш scrypt із сіллю', async () => {
+  const { hashPassword, verifyPassword } = require('../src/controllers/password');
+  const a = await hashPassword('secret-pass');
+  const b = await hashPassword('secret-pass');
+  assert.match(a, /^scrypt\$/);
+  assert.ok(!a.includes('secret-pass'));
+  assert.notEqual(a, b, 'різна сіль — різні хеші');
+  assert.equal(await verifyPassword('secret-pass', a), true);
+  assert.equal(await verifyPassword('wrong', a), false);
+  assert.equal(await verifyPassword('secret-pass', 'garbage'), false);
 });

@@ -15,7 +15,9 @@ async function main() {
 
   ctx.server.listen(config.port, config.host, () => {
     console.info(`3D Хрестики-нулики запущено: ${config.publicUrl}`);
-    console.info(`Сховище: ${config.storage}; Google OAuth: ${config.google.clientId ? 'увімкнено' : 'не налаштовано'}; DEV_LOGIN: ${config.devLogin}`);
+    console.info(
+      `Сховище: ${config.storage}; Google OAuth: ${config.google.clientId ? 'увімкнено' : 'не налаштовано'}; DEV_LOGIN: ${config.devLogin}`,
+    );
   });
 
   let stopping = false;
@@ -23,7 +25,11 @@ async function main() {
     if (stopping) return;
     stopping = true;
     console.info(`Отримано ${signal}, зупинка сервера...`);
-    try { await ctx.close(); } finally { process.exit(0); }
+    try {
+      await ctx.close();
+    } finally {
+      process.exit(0);
+    }
   };
   process.on('SIGINT', () => stop('SIGINT'));
   process.on('SIGTERM', () => stop('SIGTERM'));

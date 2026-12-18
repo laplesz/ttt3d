@@ -9,24 +9,35 @@ const app = {
   net: null,
   scene: null,
   state: null,
-  pending: false,   // чекаємо відповіді на хід
+  pending: false, // чекаємо відповіді на хід
   mode: null,
   deadline: null,
 };
 
 // таймер тут тільки для показу, поразку за час фіксує сервер
 setInterval(() => {
-  if (app.deadline === null || app.state?.status !== 'Active') { ui.renderTimer(null); return; }
+  if (app.deadline === null || app.state?.status !== 'Active') {
+    ui.renderTimer(null);
+    return;
+  }
   ui.renderTimer(Math.max(0, app.deadline - performance.now()), app.state.yourTurn);
 }, 250);
 
 const MODE_KEY = 'ttt3d.mode';
 function loadMode() {
-  try { return localStorage.getItem(MODE_KEY); } catch { return null; }
+  try {
+    return localStorage.getItem(MODE_KEY);
+  } catch {
+    return null;
+  }
 }
 function saveMode(id) {
   app.mode = id;
-  try { localStorage.setItem(MODE_KEY, id); } catch { /* сховище недоступне — не страшно */ }
+  try {
+    localStorage.setItem(MODE_KEY, id);
+  } catch {
+    /* сховище недоступне — не страшно */
+  }
 }
 
 const LOGIN_ERRORS = {
@@ -34,6 +45,7 @@ const LOGIN_ERRORS = {
   bad_state: 'Сеанс входу застарів. Спробуйте ще раз.',
   oauth_failed: 'Google не підтвердив вхід. Спробуйте ще раз.',
   access_denied: 'Ви скасували вхід через Google.',
+  email_taken: 'Цей e-mail уже зареєстровано з паролем. Увійдіть паролем.',
 };
 
 async function api(path, opts) {
@@ -63,22 +75,70 @@ async function boot() {
 function showLogin() {
   $('#login-google').hidden = !app.config.googleEnabled;
   $('#login-dev').hidden = !app.config.devLogin;
-  $('#login-none').hidden = app.config.googleEnabled || app.config.devLogin;
+  for (const f of ['#form-login', '#form-register']) $(f).reset();
+  showTab('login');
   ui.show('login');
 }
 
-$('#login-dev').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const name = $('#dev-name').value.trim();
-  const res = await fetch('/auth/dev', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    ui.toast(body.message || 'Не вдалося увійти.', { bad: true });
-    return;
+function showTab(which) {
+  for (const t of ['login', 'register']) {
+    $(`#tab-${t}`).setAttribute('aria-selected', String(t === which));
+    $(`#form-${t}`).hidden = t !== which;
   }
-  enter(await api('/api/me'));
+  $('#auth-error').hidden = true;
+}
+$('#tab-login').addEventListener('click', () => showTab('login'));
+$('#tab-register').addEventListener('click', () => showTab('register'));
+
+function authError(text) {
+  const el = $('#auth-error');
+  el.textContent = text;
+  el.hidden = false;
+}
+
+async function postAuth(path, body, button) {
+  button.disabled = true;
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      authError(data.message || 'Не вдалося увійти. Спробуйте ще раз.');
+      return;
+    }
+    $('#auth-error').hidden = true;
+    enter(await api('/api/me'));
+  } catch {
+    authError('Сервер недоступний. Спробуйте пізніше.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('#form-login').addEventListener('submit', (e) => {
+  e.preventDefault();
+  postAuth(
+    '/auth/login',
+    { email: $('#login-email').value, password: $('#login-password').value },
+    e.submitter || $('#form-login button'),
+  );
+});
+
+$('#form-register').addEventListener('submit', (e) => {
+  e.preventDefault();
+  postAuth(
+    '/auth/register',
+    { username: $('#reg-name').value, email: $('#reg-email').value, password: $('#reg-password').value },
+    e.submitter || $('#form-register button'),
+  );
+});
+
+$('#form-dev').addEventListener('submit', (e) => {
+  e.preventDefault();
+  postAuth('/auth/dev', { name: $('#dev-name').value.trim() }, e.submitter || $('#form-dev button'));
 });
 
 $('#btn-logout').addEventListener('click', async () => {
@@ -119,16 +179,33 @@ function connect() {
   });
 
   net.on('queue:waiting', ({ mode }) => showWait(null, mode));
-  net.on('queue:left', () => { ui.show('lobby'); });
+  net.on('queue:left', () => {
+    ui.show('lobby');
+  });
   net.on('room:created', ({ code, mode }) => showWait(code, mode));
-  net.on('match:canceled', () => { ui.show('lobby'); refreshLobby(); });
+  net.on('match:canceled', () => {
+    ui.show('lobby');
+    refreshLobby();
+  });
   net.on('match:start', (s) => startGame(s));
-  net.on('match:state', (s) => { if (s.status) onState(s); });
-  net.on('match:end', (s) => { onState(s); ui.renderResult(s, app.me.id); });
-  net.on('move:rejected', ({ message }) => { app.pending = false; render(); ui.toast(message, { bad: true }); });
-  net.on('opponent:disconnected', ({ graceMs }) => ui.toast(
-    `Суперник втратив з’єднання. Якщо він не повернеться за ${Math.round(graceMs / 1000)} с, вам зарахують перемогу.`, { ms: graceMs },
-  ));
+  net.on('match:state', (s) => {
+    if (s.status) onState(s);
+  });
+  net.on('match:end', (s) => {
+    onState(s);
+    ui.renderResult(s, app.me.id);
+  });
+  net.on('move:rejected', ({ message }) => {
+    app.pending = false;
+    render();
+    ui.toast(message, { bad: true });
+  });
+  net.on('opponent:disconnected', ({ graceMs }) =>
+    ui.toast(
+      `Суперник втратив з’єднання. Якщо він не повернеться за ${Math.round(graceMs / 1000)} с, вам зарахують перемогу.`,
+      { ms: graceMs },
+    ),
+  );
   net.on('opponent:reconnected', () => ui.toast('Суперник повернувся в гру.'));
   net.on('error', ({ message }) => ui.toast(message, { bad: true }));
   net.connect();
@@ -167,11 +244,21 @@ $('#btn-cancel-wait').addEventListener('click', () => {
 async function ensureScene() {
   if (app.scene) return;
   const [{ SceneManager }, { RaycasterHelper }] = await Promise.all([
-    import('./SceneManager.js'), import('./RaycasterHelper.js'),
+    import('./SceneManager.js'),
+    import('./RaycasterHelper.js'),
   ]);
   app.scene = new SceneManager($('#scene'));
-  new RaycasterHelper(app.scene, (i) => makeMove(i), (i) => ui.highlightLayerCell(i));
-  ui.buildLayers((i) => makeMove(i), (i) => { if (app.state?.yourTurn) app.scene.setHover(app.scene.cells[i]?.visible ? i : -1); });
+  new RaycasterHelper(
+    app.scene,
+    (i) => makeMove(i),
+    (i) => ui.highlightLayerCell(i),
+  );
+  ui.buildLayers(
+    (i) => makeMove(i),
+    (i) => {
+      if (app.state?.yourTurn) app.scene.setHover(app.scene.cells[i]?.visible ? i : -1);
+    },
+  );
 }
 
 async function startGame(state) {
@@ -184,15 +271,23 @@ async function startGame(state) {
   $('#rule-hint').textContent = max
     ? `У кожного не більше ${max} фігур. Напівпрозора фігура зникне з наступним ходом її власника.`
     : '';
-  ui.toast(`${state.yourSymbol === 'X' ? 'Ви граєте хрестиками і ходите першим.' : 'Ви граєте нуликами. Першим ходить суперник.'}${max ? ` На полі в кожного до ${max} фігур — четверта прибирає найстарішу.` : ''}`, { ms: 6000 });
+  ui.toast(
+    `${state.yourSymbol === 'X' ? 'Ви граєте хрестиками і ходите першим.' : 'Ви граєте нуликами. Першим ходить суперник.'}${max ? ` На полі в кожного до ${max} фігур — четверта прибирає найстарішу.` : ''}`,
+    { ms: 6000 },
+  );
 }
 
 async function onState(state) {
-  if ($('#screen-game').hidden) { await startGame(state); return; }
+  if ($('#screen-game').hidden) {
+    await startGame(state);
+    return;
+  }
   app.state = state;
   app.pending = false;
-  app.deadline = state.turnRemainingMs === null || state.turnRemainingMs === undefined
-    ? null : performance.now() + state.turnRemainingMs;
+  app.deadline =
+    state.turnRemainingMs === null || state.turnRemainingMs === undefined
+      ? null
+      : performance.now() + state.turnRemainingMs;
   render();
 }
 
@@ -201,7 +296,9 @@ function render() {
   if (!s || !app.scene) return;
   const interactive = s.status === 'Active' && s.yourTurn && !app.pending;
   app.scene.setBoard(s.board, {
-    lastMove: s.lastMove, winningLine: s.winningLine, interactive,
+    lastMove: s.lastMove,
+    winningLine: s.winningLine,
+    interactive,
     fading: s.status === 'Active' ? ui.fadingCells(s) : [],
   });
   ui.renderHud(s);
@@ -212,8 +309,13 @@ function render() {
 function makeMove(i) {
   const s = app.state;
   if (!s || s.status !== 'Active' || !s.yourTurn || app.pending) return;
-  if (s.board[i] !== null) { ui.toast('Ця клітинка вже зайнята. Оберіть іншу.', { bad: true }); return; }
-  const x = i % 3; const y = Math.floor(i / 3) % 3; const z = Math.floor(i / 9);
+  if (s.board[i] !== null) {
+    ui.toast('Ця клітинка вже зайнята. Оберіть іншу.', { bad: true });
+    return;
+  }
+  const x = i % 3;
+  const y = Math.floor(i / 3) % 3;
+  const z = Math.floor(i / 9);
   app.pending = true;
   render();
   app.net.send('move', { x, y, z });
@@ -227,7 +329,11 @@ $('#btn-again').addEventListener('click', () => {
   $('#result').hidden = true;
   app.net.send('queue:join', { mode: app.state?.rules?.mode || app.mode });
 });
-$('#btn-lobby').addEventListener('click', () => { $('#result').hidden = true; ui.show('lobby'); refreshLobby(); });
+$('#btn-lobby').addEventListener('click', () => {
+  $('#result').hidden = true;
+  ui.show('lobby');
+  refreshLobby();
+});
 
 boot().catch((err) => {
   console.error(err);

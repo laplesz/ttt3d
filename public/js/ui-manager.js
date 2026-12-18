@@ -13,9 +13,14 @@ export function toast(text, { bad = false, ms = 3500 } = {}) {
   el.classList.toggle('bad', bad);
   el.hidden = false;
   clearTimeout(toastTimer);
-  if (ms) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  if (ms)
+    toastTimer = setTimeout(() => {
+      el.hidden = true;
+    }, ms);
 }
-export function hideToast() { $('#toast').hidden = true; }
+export function hideToast() {
+  $('#toast').hidden = true;
+}
 
 const RESULT_WORD = { win: 'перемога', loss: 'поразка', draw: 'нічия' };
 export const MODE_TITLES = {};
@@ -49,7 +54,12 @@ export function renderModes(modes, selected, onChange) {
     box.append(label);
   }
 }
-const fmtDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const fmtDate = new Intl.DateTimeFormat('uk-UA', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
 
 export function renderProfile({ player, stats }) {
   $('#me-name').textContent = player.username;
@@ -144,7 +154,10 @@ export function highlightLayerCell(i) {
 export function renderHud(state) {
   const x = state.players.find((p) => p.symbol === 'X');
   const o = state.players.find((p) => p.symbol === 'O');
-  for (const [p, el] of [[x, $('#hud-x')], [o, $('#hud-o')]]) {
+  for (const [p, el] of [
+    [x, $('#hud-x')],
+    [o, $('#hud-o')],
+  ]) {
     el.querySelector('.who').textContent = p ? p.username + (p.symbol === state.yourSymbol ? ' (ви)' : '') : '—';
     el.querySelector('.pr').textContent = p ? p.rating : '';
     el.classList.toggle('is-turn', state.status === 'Active' && p && state.turn === p.symbol);
@@ -173,20 +186,27 @@ const REASON = {
 };
 
 export function renderResult(state, meId) {
-  let title; let text;
+  let title;
+  let text;
   if (state.winnerId === null) {
     title = 'Нічия';
-    text = state.rules?.moveLimit && state.moveCount >= state.rules.moveLimit
-      ? `Минуло ${state.rules.moveLimit} ходів, а лінії так ніхто й не склав.`
-      : 'Усі 27 клітинок заповнені, а лінії немає.';
-  }
-  else if (state.winnerId === meId) { title = 'Перемога!'; text = REASON[state.endReason] || ''; }
-  else {
+    text =
+      state.rules?.moveLimit && state.moveCount >= state.rules.moveLimit
+        ? `Минуло ${state.rules.moveLimit} ходів, а лінії так ніхто й не склав.`
+        : 'Усі 27 клітинок заповнені, а лінії немає.';
+  } else if (state.winnerId === meId) {
+    title = 'Перемога!';
+    text = REASON[state.endReason] || '';
+  } else {
     title = 'Поразка';
-    text = state.endReason === 'disconnect' ? 'Ви не повернулися в гру вчасно — зараховано технічну поразку.'
-      : state.endReason === 'surrender' ? 'Ви здалися.'
-        : state.endReason === 'timeout' ? 'Ви не встигли походити за відведений час — технічна поразка.'
-          : 'Суперник зібрав три в ряд.';
+    text =
+      state.endReason === 'disconnect'
+        ? 'Ви не повернулися в гру вчасно — зараховано технічну поразку.'
+        : state.endReason === 'surrender'
+          ? 'Ви здалися.'
+          : state.endReason === 'timeout'
+            ? 'Ви не встигли походити за відведений час — технічна поразка.'
+            : 'Суперник зібрав три в ряд.';
   }
   $('#result-title').textContent = title;
   $('#result-text').textContent = text;
@@ -202,7 +222,10 @@ export function renderResult(state, meId) {
 
 export function renderTimer(remainingMs, mine) {
   const el = $('#hud-timer');
-  if (remainingMs === null) { el.hidden = true; return; }
+  if (remainingMs === null) {
+    el.hidden = true;
+    return;
+  }
   const sec = Math.ceil(remainingMs / 1000);
   el.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   el.classList.toggle('low', sec <= 10);

@@ -13,10 +13,12 @@ function buildModes({ maxPieces = 3, moveLimit = 60, turnTimeMs = 0 } = {}) {
     [ModeId.ThreePieces]: Object.freeze({
       id: ModeId.ThreePieces,
       title: 'Три фігури',
-      description: maxPieces > 0
-        ? `У кожного на полі не більше ${maxPieces} фігур: новий хід прибирає вашу найстарішу.`
-          + (moveLimit > 0 ? ` Нічия після ${moveLimit} ходів.` : '') + ' Змінює рейтинг.'
-        : 'Основний режим. Змінює рейтинг.',
+      description:
+        maxPieces > 0
+          ? `У кожного на полі не більше ${maxPieces} фігур: новий хід прибирає вашу найстарішу.` +
+            (moveLimit > 0 ? ` Нічия після ${moveLimit} ходів.` : '') +
+            ' Змінює рейтинг.'
+          : 'Основний режим. Змінює рейтинг.',
       maxPieces,
       moveLimit,
       ranked: true,
@@ -25,7 +27,8 @@ function buildModes({ maxPieces = 3, moveLimit = 60, turnTimeMs = 0 } = {}) {
     [ModeId.Classic]: Object.freeze({
       id: ModeId.Classic,
       title: 'Класика',
-      description: 'Звичайні правила: фігури не зникають, гра до заповнення поля. Товариська партія — рейтинг не змінюється.',
+      description:
+        'Звичайні правила: фігури не зникають, гра до заповнення поля. Товариська партія — рейтинг не змінюється.',
       maxPieces: 0,
       moveLimit: 0,
       ranked: false,

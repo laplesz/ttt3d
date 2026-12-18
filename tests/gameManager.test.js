@@ -4,7 +4,11 @@ const assert = require('node:assert/strict');
 const { GameManager } = require('../src/logic/GameManager');
 const { MatchmakingService } = require('../src/logic/MatchmakingService');
 const { GameLogic } = require('../src/logic/GameLogic');
-const { MemoryStore, MemoryPlayerRepository, MemoryMatchRepository } = require('../src/repositories/memory/MemoryRepositories');
+const {
+  MemoryStore,
+  MemoryPlayerRepository,
+  MemoryMatchRepository,
+} = require('../src/repositories/memory/MemoryRepositories');
 const { ErrorCodes } = require('../src/common/ServiceResult');
 
 const silent = { info() {}, warn() {}, error() {} };
@@ -14,9 +18,15 @@ function makeNotifier() {
   const log = [];
   return {
     log,
-    send(playerId, type, payload) { log.push({ playerId, type, payload }); },
-    last(playerId, type) { return [...log].reverse().find((m) => m.playerId === playerId && (!type || m.type === type)); },
-    count(type) { return log.filter((m) => m.type === type).length; },
+    send(playerId, type, payload) {
+      log.push({ playerId, type, payload });
+    },
+    last(playerId, type) {
+      return [...log].reverse().find((m) => m.playerId === playerId && (!type || m.type === type));
+    },
+    count(type) {
+      return log.filter((m) => m.type === type).length;
+    },
   };
 }
 
@@ -26,8 +36,14 @@ async function setup({ grace = 0, maxPieces = 3, moveLimit = 60 } = {}) {
   const matches = new MemoryMatchRepository(store);
   const notifier = makeNotifier();
   const gm = new GameManager({
-    matchRepository: matches, playerRepository: players, notifier,
-    logic: new GameLogic({ forbidCenterFirstMove: true }), reconnectGraceMs: grace, maxPieces, moveLimit, logger: silent,
+    matchRepository: matches,
+    playerRepository: players,
+    notifier,
+    logic: new GameLogic({ forbidCenterFirstMove: true }),
+    reconnectGraceMs: grace,
+    maxPieces,
+    moveLimit,
+    logger: silent,
   });
   const mm = new MatchmakingService(gm);
   const alice = await players.upsertByGoogleId({ googleId: 'a', username: 'Alice', email: 'a@x' });
@@ -37,7 +53,11 @@ async function setup({ grace = 0, maxPieces = 3, moveLimit = 60 } = {}) {
 
 // X збирає ряд по осі X
 const X_WINS = [
-  ['X', 0, 0, 0], ['O', 0, 2, 2], ['X', 1, 0, 0], ['O', 1, 2, 2], ['X', 2, 0, 0],
+  ['X', 0, 0, 0],
+  ['O', 0, 2, 2],
+  ['X', 1, 0, 0],
+  ['O', 1, 2, 2],
+  ['X', 2, 0, 0],
 ];
 
 test('T11. Швидка гра: двоє в черзі → партія, X дістається тому, хто чекав довше', async () => {
@@ -56,7 +76,8 @@ test('T11. Швидка гра: двоє в черзі → партія, X ді�
 
 test('T12. Повна партія: виграш X, запис у БД, оновлення рейтингу й статистики', async () => {
   const { mm, gm, notifier, players, matches, store, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   for (const [sym, x, y, z] of X_WINS) {
     const r = await gm.processMove(sym === 'X' ? alice.id : bob.id, { x, y, z });
     assert.ok(r.success, `хід ${sym} (${x},${y},${z}) відхилено: ${r.message}`);
@@ -71,13 +92,14 @@ test('T12. Повна партія: виграш X, запис у БД, онов
   assert.equal((await players.findById(bob.id)).rating, 984);
   assert.deepEqual(await players.stats(alice.id), { total: 1, wins: 1, draws: 0, losses: 0 });
   assert.equal((await matches.history(bob.id))[0].result, 'loss');
-  assert.equal(gm.matches.size, 0, 'партію прибрано з пам\'яті');
+  assert.equal(gm.matches.size, 0, "партію прибрано з пам'яті");
   assert.equal(gm.isBusy(alice.id), false);
 });
 
 test('T13. Хід поза чергою відхиляється (NOT_YOUR_TURN), стан не змінюється', async () => {
   const { mm, gm, store, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const r = await gm.processMove(bob.id, { x: 0, y: 0, z: 0 });
   assert.equal(r.code, ErrorCodes.NOT_YOUR_TURN);
   assert.equal(store.moves.length, 0);
@@ -85,7 +107,8 @@ test('T13. Хід поза чергою відхиляється (NOT_YOUR_TURN)
 
 test('T14. Хід у зайняту клітинку відхиляється (CELL_OCCUPIED)', async () => {
   const { mm, gm, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await gm.processMove(alice.id, { x: 0, y: 0, z: 0 });
   const r = await gm.processMove(bob.id, { x: 0, y: 0, z: 0 });
   assert.equal(r.code, ErrorCodes.CELL_OCCUPIED);
@@ -94,7 +117,8 @@ test('T14. Хід у зайняту клітинку відхиляється (C
 
 test('T15. Одночасні запити одного гравця обробляються послідовно — зараховано лише один хід', async () => {
   const { mm, gm, store, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const results = await Promise.all([
     gm.processMove(alice.id, { x: 0, y: 0, z: 0 }),
     gm.processMove(alice.id, { x: 2, y: 2, z: 2 }),
@@ -104,9 +128,10 @@ test('T15. Одночасні запити одного гравця оброб�
   assert.equal(store.moves.length, 1);
 });
 
-test('T16. Розрив з\'єднання в активній грі → технічна поразка (без очікування)', async () => {
+test("T16. Розрив з'єднання в активній грі → технічна поразка (без очікування)", async () => {
   const { mm, gm, notifier, players, alice, bob } = await setup({ grace: 0 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await mm.handleDisconnect(alice.id);
   const end = notifier.last(bob.id, 'match:end').payload;
   assert.equal(end.winnerId, bob.id);
@@ -117,7 +142,8 @@ test('T16. Розрив з\'єднання в активній грі → тех
 
 test('T17. Повернення в межах часу очікування зберігає партію', async () => {
   const { mm, gm, notifier, alice, bob } = await setup({ grace: 200 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await gm.processMove(alice.id, { x: 0, y: 0, z: 0 });
   await mm.handleDisconnect(bob.id);
   assert.ok(notifier.last(alice.id, 'opponent:disconnected'));
@@ -131,7 +157,8 @@ test('T17. Повернення в межах часу очікування зб
 
 test('T18. Якщо гравець не повернувся вчасно — технічна поразка після таймауту', async () => {
   const { mm, notifier, alice, bob } = await setup({ grace: 100 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await mm.handleDisconnect(bob.id);
   assert.equal(notifier.count('match:end'), 0);
   await new Promise((r) => setTimeout(r, 200));
@@ -168,7 +195,8 @@ test('T20. Вихід із кімнати очікування скасовує 
 
 test('T21. Здача в активній грі — перемога суперника', async () => {
   const { mm, gm, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await gm.leave(bob.id);
   const end = notifier.last(alice.id, 'match:end').payload;
   assert.equal(end.winnerId, alice.id);
@@ -177,7 +205,8 @@ test('T21. Здача в активній грі — перемога супер
 
 test('T22. Нічия (класичні правила): усі клітинки заповнені без лінії → winnerId = null, рейтинги без змін', async () => {
   const { mm, gm, notifier, players, alice, bob } = await setup({ maxPieces: 0, moveLimit: 0 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const match = gm.getMatchOf(alice.id);
   // справжня нічия на 3x3x3 неможлива, тому заповнюємо поле вручну й вимикаємо перевірку виграшу
   for (let i = 0; i < 26; i++) match.board.cells[i] = i % 2 ? 'X' : 'O';
@@ -198,8 +227,11 @@ test('T22. Нічия (класичні правила): усі клітинки
 
 test('T30. Збій БД під час фіксації результату не «заморожує» гравців у партії', async () => {
   const { mm, gm, matches, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
-  matches.finish = async () => { throw new Error('db down'); };
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
+  matches.finish = async () => {
+    throw new Error('db down');
+  };
   await gm.leave(bob.id);
   const end = notifier.last(alice.id, 'match:end').payload;
   assert.equal(end.winnerId, alice.id);
@@ -217,9 +249,17 @@ async function play(gm, ids, moves) {
 
 test('T31. Ліміт 3 фігури: четвертий хід прибирає найстарішу фігуру гравця', async () => {
   const { mm, gm, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
-  await play(gm, ids, [['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0]]);
+  await play(gm, ids, [
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+    ['X', 1, 2, 0],
+    ['O', 2, 1, 0],
+  ]);
   let s = notifier.last(alice.id, 'match:state').payload;
   assert.deepEqual(s.nextToVanish.X, [0, 0, 0], 'наступною зникне перша фігура X');
   await play(gm, ids, [['X', 0, 1, 2]]);
@@ -233,18 +273,35 @@ test('T31. Ліміт 3 фігури: четвертий хід прибирає
 
 test('T32. Не можна поставити фігуру на свою найстарішу (вона ще на полі)', async () => {
   const { mm, gm, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
-  await play(gm, ids, [['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0]]);
+  await play(gm, ids, [
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+    ['X', 1, 2, 0],
+    ['O', 2, 1, 0],
+  ]);
   const r = await gm.processMove(alice.id, { x: 0, y: 0, z: 0 });
   assert.equal(r.code, ErrorCodes.CELL_OCCUPIED);
 });
 
 test('T33. Звільнену клітинку може зайняти суперник', async () => {
   const { mm, gm, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
-  await play(gm, ids, [['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0], ['X', 0, 1, 2]]);
+  await play(gm, ids, [
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+    ['X', 1, 2, 0],
+    ['O', 2, 1, 0],
+    ['X', 0, 1, 2],
+  ]);
   await play(gm, ids, [['O', 0, 0, 0]]);
   const s = notifier.last(bob.id, 'match:state').payload;
   assert.equal(s.board[0], 'O');
@@ -253,30 +310,46 @@ test('T33. Звільнену клітинку може зайняти супе�
 
 test('T34. Перемога рахується лише за фігурами на полі: зникла фігура лінію не утворює', async () => {
   const { mm, gm, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
   await play(gm, ids, [
-    ['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 1, 0, 0], ['O', 0, 2, 2],
-    ['X', 0, 2, 0], ['O', 1, 1, 2], ['X', 2, 2, 0], // (0,0,0) зник
-    ['O', 1, 2, 1], ['X', 2, 0, 0],                  // (1,0,0) зник; на полі X: (0,2,0),(2,2,0),(2,0,0) — лінії немає
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 1, 0, 0],
+    ['O', 0, 2, 2],
+    ['X', 0, 2, 0],
+    ['O', 1, 1, 2],
+    ['X', 2, 2, 0], // (0,0,0) зник
+    ['O', 1, 2, 1],
+    ['X', 2, 0, 0], // (1,0,0) зник; на полі X: (0,2,0),(2,2,0),(2,0,0) — лінії немає
   ]);
   assert.equal(notifier.count('match:end'), 0, 'перемоги немає');
   const s = notifier.last(alice.id, 'match:state').payload;
-  assert.deepEqual(s.pieces.X, [[0, 2, 0], [2, 2, 0], [2, 0, 0]]);
+  assert.deepEqual(s.pieces.X, [
+    [0, 2, 0],
+    [2, 2, 0],
+    [2, 0, 0],
+  ]);
 });
 
 test('T35. Перемога з лімітом фігур: лінія з трьох фігур, що одночасно на полі', async () => {
   const { mm, gm, notifier, alice, bob } = await setup();
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const ids = { X: alice.id, O: bob.id };
   await play(gm, ids, [
-    ['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 0, 2, 2], ['O', 1, 1, 2],
-    ['X', 0, 1, 0], ['O', 2, 1, 2],
-    ['X', 0, 0, 1],                 // (0,0,0) зник; X: (0,2,2),(0,1,0),(0,0,1)
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 0, 2, 2],
+    ['O', 1, 1, 2],
+    ['X', 0, 1, 0],
+    ['O', 2, 1, 2],
+    ['X', 0, 0, 1], // (0,0,0) зник; X: (0,2,2),(0,1,0),(0,0,1)
     ['O', 0, 0, 2],
-    ['X', 0, 1, 1],                 // (0,2,2) зник; X: (0,1,0),(0,0,1),(0,1,1)
+    ['X', 0, 1, 1], // (0,2,2) зник; X: (0,1,0),(0,0,1),(0,1,1)
     ['O', 1, 2, 2],
-    ['X', 0, 2, 1],                 // (0,1,0) зник; X: (0,0,1),(0,1,1),(0,2,1) — лінія вздовж y
+    ['X', 0, 2, 1], // (0,1,0) зник; X: (0,0,1),(0,1,1),(0,2,1) — лінія вздовж y
   ]);
   const end = notifier.last(alice.id, 'match:end').payload;
   assert.equal(end.winnerId, alice.id);
@@ -285,8 +358,14 @@ test('T35. Перемога з лімітом фігур: лінія з трьо
 
 test('T36. Ліміт ходів: після MOVE_LIMIT ходів без переможця — нічия', async () => {
   const { mm, gm, notifier, players, alice, bob } = await setup({ moveLimit: 4 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
-  await play(gm, { X: alice.id, O: bob.id }, [['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1]]);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
+  await play(gm, { X: alice.id, O: bob.id }, [
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+  ]);
   const end = notifier.last(bob.id, 'match:end').payload;
   assert.equal(end.winnerId, null);
   assert.equal(end.endReason, 'draw');
@@ -296,8 +375,17 @@ test('T36. Ліміт ходів: після MOVE_LIMIT ходів без пер
 
 test('T37. Класичні правила (MAX_PIECES=0): фігури не зникають', async () => {
   const { mm, gm, notifier, alice, bob } = await setup({ maxPieces: 0 });
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
-  await play(gm, { X: alice.id, O: bob.id }, [['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0], ['X', 0, 1, 2]]);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
+  await play(gm, { X: alice.id, O: bob.id }, [
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+    ['X', 1, 2, 0],
+    ['O', 2, 1, 0],
+    ['X', 0, 1, 2],
+  ]);
   const s = notifier.last(alice.id, 'match:state').payload;
   assert.equal(s.board[0], 'X');
   assert.equal(s.lastMove.removed, null);
@@ -315,14 +403,22 @@ test('T38. Черги режимів окремі: гравці різних р�
   assert.equal(s.rules.mode, 'classic');
   assert.equal(s.rules.maxPieces, 0);
   assert.equal(s.rules.ranked, false);
-  assert.ok(s.players.some((p) => p.id === alice.id), 'Carol грає з Alice, а не з Bob');
+  assert.ok(
+    s.players.some((p) => p.id === alice.id),
+    'Carol грає з Alice, а не з Bob',
+  );
   assert.ok(mm.isQueued(bob.id), 'Bob далі чекає у своїй черзі');
 });
 
 test('T39. Класика: перемога записується, але рейтинг не змінюється', async () => {
   const { mm, gm, notifier, players, matches, store, alice, bob } = await setup();
-  await mm.joinQueue(alice, 'classic'); await mm.joinQueue(bob, 'classic');
-  await play(gm, { X: alice.id, O: bob.id }, X_WINS.map(([s, x, y, z]) => [s, x, y, z]));
+  await mm.joinQueue(alice, 'classic');
+  await mm.joinQueue(bob, 'classic');
+  await play(
+    gm,
+    { X: alice.id, O: bob.id },
+    X_WINS.map(([s, x, y, z]) => [s, x, y, z]),
+  );
   const end = notifier.last(alice.id, 'match:end').payload;
   assert.equal(end.winnerId, alice.id);
   assert.equal(end.ratingChanges, null);
@@ -333,7 +429,7 @@ test('T39. Класика: перемога записується, але ре�
   assert.equal((await players.stats(alice.id)).wins, 1, 'у статистиці перемога рахується');
 });
 
-test('T40. Кімната запам\'ятовує режим творця', async () => {
+test("T40. Кімната запам'ятовує режим творця", async () => {
   const { mm, notifier, alice, bob } = await setup();
   await mm.createRoom(alice, 'classic');
   const { code, mode } = notifier.last(alice.id, 'room:created').payload;
@@ -366,7 +462,8 @@ async function setupTimer(turnTimeMs) {
 
 test('T43. Таймер: гравець не встиг походити → технічна поразка, рейтинг змінюється', async () => {
   const { mm, notifier, players, alice, bob } = await setupTimer(80);
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   const start = notifier.last(alice.id, 'match:start').payload;
   assert.ok(start.turnRemainingMs > 0 && start.turnRemainingMs <= 80, 'клієнт отримує залишок часу');
   await new Promise((r) => setTimeout(r, 150));
@@ -379,8 +476,14 @@ test('T43. Таймер: гравець не встиг походити → т�
 
 test('T44. Таймер: кожен хід перезапускає відлік для суперника', async () => {
   const { mm, gm, notifier, alice, bob } = await setupTimer(120);
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
-  for (const [id, x] of [[alice.id, 0], [bob.id, 1], [alice.id, 2], [bob.id, 0]]) {
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
+  for (const [id, x] of [
+    [alice.id, 0],
+    [bob.id, 1],
+    [alice.id, 2],
+    [bob.id, 0],
+  ]) {
     await new Promise((r) => setTimeout(r, 70));
     assert.ok((await gm.processMove(id, { x, y: id === alice.id ? 0 : 2, z: 0 })).success);
   }
@@ -393,7 +496,8 @@ test('T44. Таймер: кожен хід перезапускає відлік
 
 test('T45. Таймер вимкнено (0): партія не завершується сама', async () => {
   const { mm, notifier, alice, bob } = await setupTimer(0);
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   assert.equal(notifier.last(alice.id, 'match:start').payload.turnRemainingMs, null);
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(notifier.count('match:end'), 0);
@@ -401,7 +505,8 @@ test('T45. Таймер вимкнено (0): партія не завершує
 
 test('T46. Таймер зупиняється, коли партія закінчилась раніше (здача)', async () => {
   const { mm, gm, notifier, alice, bob } = await setupTimer(80);
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await gm.leave(alice.id);
   assert.equal(gm.turnTimers.size, 0);
   await new Promise((r) => setTimeout(r, 150));
@@ -416,8 +521,12 @@ test('T46. Таймер зупиняється, коли партія закін
 function restart(ctx, { grace = 200 } = {}) {
   const notifier = makeNotifier();
   const gm = new GameManager({
-    matchRepository: ctx.matches, playerRepository: ctx.players, notifier,
-    logic: new GameLogic(), reconnectGraceMs: grace, logger: silent,
+    matchRepository: ctx.matches,
+    playerRepository: ctx.players,
+    notifier,
+    logic: new GameLogic(),
+    reconnectGraceMs: grace,
+    logger: silent,
   });
   return { gm, mm: new MatchmakingService(gm), notifier };
 }
@@ -425,9 +534,16 @@ function restart(ctx, { grace = 200 } = {}) {
 test('T47. Перезапуск: активна партія відновлюється з бази разом із зниклими фігурами', async () => {
   const ctx = await setup();
   const { mm, gm, alice, bob } = ctx;
-  await mm.joinQueue(alice); await mm.joinQueue(bob);
+  await mm.joinQueue(alice);
+  await mm.joinQueue(bob);
   await play(gm, { X: alice.id, O: bob.id }, [
-    ['X', 0, 0, 0], ['O', 2, 2, 2], ['X', 2, 0, 1], ['O', 0, 2, 1], ['X', 1, 2, 0], ['O', 2, 1, 0], ['X', 0, 1, 2],
+    ['X', 0, 0, 0],
+    ['O', 2, 2, 2],
+    ['X', 2, 0, 1],
+    ['O', 0, 2, 1],
+    ['X', 1, 2, 0],
+    ['O', 2, 1, 0],
+    ['X', 0, 1, 2],
   ]);
   const before = gm.getMatchOf(alice.id).toStateDto(alice.id);
   await gm.shutdown();
@@ -450,7 +566,8 @@ test('T47. Перезапуск: активна партія відновлює�
 
 test('T48. Перезапуск: хто не повернувся — програє; якщо не повернувся ніхто — партію скасовано', async () => {
   const ctx = await setup();
-  await ctx.mm.joinQueue(ctx.alice); await ctx.mm.joinQueue(ctx.bob);
+  await ctx.mm.joinQueue(ctx.alice);
+  await ctx.mm.joinQueue(ctx.bob);
   await ctx.gm.shutdown();
   const one = restart(ctx, { grace: 60 });
   await one.gm.restoreActive();
@@ -461,7 +578,8 @@ test('T48. Перезапуск: хто не повернувся — прогр
   assert.equal(end.endReason, 'disconnect');
 
   const ctx2 = await setup();
-  await ctx2.mm.joinQueue(ctx2.alice); await ctx2.mm.joinQueue(ctx2.bob);
+  await ctx2.mm.joinQueue(ctx2.alice);
+  await ctx2.mm.joinQueue(ctx2.bob);
   await ctx2.gm.shutdown();
   const none = restart(ctx2, { grace: 60 });
   await none.gm.restoreActive();
@@ -473,7 +591,8 @@ test('T48. Перезапуск: хто не повернувся — прогр
 test('T49. Зупинка сервера: активні партії лишаються, кімнати очікування скасовуються', async () => {
   const ctx = await setup();
   const carol = await ctx.players.upsertByGoogleId({ googleId: 'c', username: 'Carol', email: 'c@x' });
-  await ctx.mm.joinQueue(ctx.alice); await ctx.mm.joinQueue(ctx.bob);
+  await ctx.mm.joinQueue(ctx.alice);
+  await ctx.mm.joinQueue(ctx.bob);
   await ctx.mm.createRoom(carol);
   await ctx.gm.shutdown();
   await ctx.mm.handleDisconnect(ctx.alice.id); // сокети закриваються вже після shutdown

@@ -15,7 +15,7 @@ const EndReason = Object.freeze({
   Disconnect: 'disconnect',
   Surrender: 'surrender',
   Timeout: 'timeout',
-  Canceled: 'canceled'
+  Canceled: 'canceled',
 });
 
 class Match {
@@ -144,10 +144,16 @@ class Match {
       yourSymbol: me ? me.symbol : null,
       yourTurn: this.status === MatchStatus.Active && !!me && me.symbol === this.turn,
       // шлемо залишок, а не час закінчення — годинники клієнта й сервера можуть відрізнятись
-      turnRemainingMs: this.status === MatchStatus.Active && this.turnDeadline !== null
-        ? Math.max(0, this.turnDeadline - Date.now()) : null,
+      turnRemainingMs:
+        this.status === MatchStatus.Active && this.turnDeadline !== null
+          ? Math.max(0, this.turnDeadline - Date.now())
+          : null,
       players: this.players.map((p) => ({
-        id: p.id, username: p.username, rating: p.rating, symbol: p.symbol, connected: p.connected,
+        id: p.id,
+        username: p.username,
+        rating: p.rating,
+        symbol: p.symbol,
+        connected: p.connected,
       })),
       moveCount: this.moves.length,
       rules: { ...this.rules },

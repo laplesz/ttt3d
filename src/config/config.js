@@ -28,6 +28,10 @@ function load(env = process.env) {
       clientSecret: env.GOOGLE_CLIENT_SECRET || '',
     },
     devLogin: bool(env.DEV_LOGIN, false),
+    // скільки спроб входу / реєстрації з одного IP за 10 хвилин
+    authRateLimit: int(env.AUTH_RATE_LIMIT, 20),
+    // за проксі (Render, nginx) справжній IP клієнта береться із заголовка X-Forwarded-For
+    trustProxy: bool(env.TRUST_PROXY, false),
     reconnectGraceMs: int(env.RECONNECT_GRACE_MS, 15000),
     // не вмикати: з цим правилом другий гравець завжди виграє (перевірено перебором)
     forbidCenterFirstMove: bool(env.FORBID_CENTER_FIRST_MOVE, false),

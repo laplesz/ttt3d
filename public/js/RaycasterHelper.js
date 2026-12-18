@@ -13,9 +13,14 @@ export class RaycasterHelper {
     this.down = null;
     const c = sm.canvas;
     c.addEventListener('pointermove', (e) => this.move(e));
-    c.addEventListener('pointerdown', (e) => { this.down = { x: e.clientX, y: e.clientY }; });
+    c.addEventListener('pointerdown', (e) => {
+      this.down = { x: e.clientX, y: e.clientY };
+    });
     c.addEventListener('pointerup', (e) => this.up(e));
-    c.addEventListener('pointerleave', () => { this.sm.setHover(-1); this.onHover(-1); });
+    c.addEventListener('pointerleave', () => {
+      this.sm.setHover(-1);
+      this.onHover(-1);
+    });
   }
 
   pick(e) {
@@ -28,7 +33,7 @@ export class RaycasterHelper {
   }
 
   move(e) {
-    const i = (!this.sm.interactive || e.buttons) ? -1 : this.pick(e);
+    const i = !this.sm.interactive || e.buttons ? -1 : this.pick(e);
     if (i === this.sm.hovered) return;
     this.sm.setHover(i);
     this.onHover(i);

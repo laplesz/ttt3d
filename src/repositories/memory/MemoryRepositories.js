@@ -11,36 +11,65 @@ class MemoryStore {
   }
 }
 
+// гравець без хешу пароля
+function pub(p) {
+  if (!p) return null;
+  const { passwordHash: _hash, ...rest } = p;
+  return rest;
+}
+
 class MemoryPlayerRepository {
-  constructor(store) { this.s = store; }
+  constructor(store) {
+    this.s = store;
+  }
 
   async upsertByGoogleId({ googleId, username, email }) {
     for (const p of this.s.players.values()) {
       if (p.googleId === googleId) {
         Object.assign(p, { username, email });
-        return { ...p };
+        return pub(p);
       }
     }
-    const p = { id: randomUUID(), googleId, username, email, rating: 1000, createdAt: new Date() };
-    this.s.players.set(p.id, p);
-    return { ...p };
+    return this.create({ googleId, username, email });
   }
 
   async findById(id) {
-    const p = this.s.players.get(id);
+    return pub(this.s.players.get(id));
+  }
+
+  async findByGoogleId(googleId) {
+    return pub([...this.s.players.values()].find((p) => p.googleId === googleId));
+  }
+
+  async findByEmail(email) {
+    const p = [...this.s.players.values()].find((x) => x.email === email);
     return p ? { ...p } : null;
+  }
+
+  async create({ username, email, passwordHash = null, googleId = null }) {
+    if ([...this.s.players.values()].some((p) => p.email === email)) return null;
+    const p = { id: randomUUID(), googleId, username, email, passwordHash, rating: 1000, createdAt: new Date() };
+    this.s.players.set(p.id, p);
+    return pub(p);
+  }
+
+  async linkGoogle(id, googleId) {
+    this.s.players.get(id).googleId = googleId;
+    return pub(this.s.players.get(id));
   }
 
   async leaderboard(limit = 10) {
     return [...this.s.players.values()]
       .sort((a, b) => b.rating - a.rating || a.createdAt - b.createdAt)
       .slice(0, limit)
-      .map((p) => ({ ...p }));
+      .map(pub);
   }
 
   async stats(playerId) {
     const mine = new Set(this.s.matchPlayers.filter((mp) => mp.playerId === playerId).map((mp) => mp.matchId));
-    let total = 0; let wins = 0; let draws = 0;
+    let total = 0;
+    let wins = 0;
+    let draws = 0;
     for (const m of this.s.matches.values()) {
       if (!mine.has(m.id) || m.status !== 'Finished') continue;
       total += 1;
@@ -52,7 +81,9 @@ class MemoryPlayerRepository {
 }
 
 class MemoryMatchRepository {
-  constructor(store) { this.s = store; }
+  constructor(store) {
+    this.s = store;
+  }
 
   async createWaiting(mode = 'pieces3') {
     const m = { id: randomUUID(), status: 'Waiting', mode, winnerId: null, createdAt: new Date(), endedAt: null };
@@ -61,7 +92,9 @@ class MemoryMatchRepository {
   }
 
   async addPlayer(matchId, playerId, symbol) {
-    if (this.s.matchPlayers.some((mp) => mp.matchId === matchId && (mp.playerId === playerId || mp.symbol === symbol))) {
+    if (
+      this.s.matchPlayers.some((mp) => mp.matchId === matchId && (mp.playerId === playerId || mp.symbol === symbol))
+    ) {
       throw new Error('unique constraint failed on MatchPlayers');
     }
     this.s.matchPlayers.push({ matchId, playerId, symbol });
@@ -91,23 +124,32 @@ class MemoryMatchRepository {
   async cancelWaiting() {
     let n = 0;
     for (const m of this.s.matches.values()) {
-      if (m.status === 'Waiting') { Object.assign(m, { status: 'Canceled', endedAt: new Date() }); n += 1; }
+      if (m.status === 'Waiting') {
+        Object.assign(m, { status: 'Canceled', endedAt: new Date() });
+        n += 1;
+      }
     }
     return n;
   }
 
   async loadActive() {
-    return [...this.s.matches.values()].filter((m) => m.status === 'Active').map((m) => ({
-      id: m.id,
-      mode: m.mode,
-      createdAt: m.createdAt,
-      players: this.s.matchPlayers.filter((mp) => mp.matchId === m.id).map((mp) => {
-        const p = this.s.players.get(mp.playerId);
-        return { id: p.id, username: p.username, rating: p.rating, symbol: mp.symbol };
-      }),
-      moves: this.s.moves.filter((mv) => mv.matchId === m.id).sort((a, b) => a.seq - b.seq)
-        .map(({ playerId, x, y, z }) => ({ playerId, x, y, z })),
-    }));
+    return [...this.s.matches.values()]
+      .filter((m) => m.status === 'Active')
+      .map((m) => ({
+        id: m.id,
+        mode: m.mode,
+        createdAt: m.createdAt,
+        players: this.s.matchPlayers
+          .filter((mp) => mp.matchId === m.id)
+          .map((mp) => {
+            const p = this.s.players.get(mp.playerId);
+            return { id: p.id, username: p.username, rating: p.rating, symbol: mp.symbol };
+          }),
+        moves: this.s.moves
+          .filter((mv) => mv.matchId === m.id)
+          .sort((a, b) => a.seq - b.seq)
+          .map(({ playerId, x, y, z }) => ({ playerId, x, y, z })),
+      }));
   }
 
   async history(playerId, limit = 20) {
@@ -126,7 +168,7 @@ class MemoryMatchRepository {
           symbol: me.symbol,
           mode: m.mode,
           opponent: opp ? this.s.players.get(opp.playerId).username : '—',
-          result: m.winnerId === null ? 'draw' : (m.winnerId === playerId ? 'win' : 'loss'),
+          result: m.winnerId === null ? 'draw' : m.winnerId === playerId ? 'win' : 'loss',
           moves: this.s.moves.filter((mv) => mv.matchId === m.id).length,
         };
       });

@@ -27,7 +27,10 @@ function buildWinningLines() {
               }
               if (cells.length !== S) continue;
               // одна й та сама лінія в обидва боки — рахуємо раз
-              const key = cells.map((c) => Board3D.index(...c)).sort((a, b) => a - b).join(',');
+              const key = cells
+                .map((c) => Board3D.index(...c))
+                .sort((a, b) => a - b)
+                .join(',');
               if (seen.has(key)) continue;
               seen.add(key);
               lines.push(cells);
@@ -63,8 +66,7 @@ class GameLogic {
     if (!board.isFree(x, y, z)) {
       return ServiceResult.fail(ErrorCodes.CELL_OCCUPIED, t.CELL_OCCUPIED);
     }
-    if (this.forbidCenterFirstMove && board.filled === 0
-        && x === CENTER[0] && y === CENTER[1] && z === CENTER[2]) {
+    if (this.forbidCenterFirstMove && board.filled === 0 && x === CENTER[0] && y === CENTER[1] && z === CENTER[2]) {
       return ServiceResult.fail(ErrorCodes.CENTER_FORBIDDEN, t.CENTER_FORBIDDEN);
     }
     return ServiceResult.ok();

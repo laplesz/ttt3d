@@ -8,7 +8,14 @@ const Elo = require('../src/logic/Elo');
 
 test('T1. Існує рівно 49 виграшних ліній, усі різні й по 3 клітинки', () => {
   assert.equal(WINNING_LINES.length, 49);
-  const keys = new Set(WINNING_LINES.map((l) => l.map((c) => Board3D.index(...c)).sort((a, b) => a - b).join()));
+  const keys = new Set(
+    WINNING_LINES.map((l) =>
+      l
+        .map((c) => Board3D.index(...c))
+        .sort((a, b) => a - b)
+        .join(),
+    ),
+  );
   assert.equal(keys.size, 49);
   for (const line of WINNING_LINES) assert.equal(line.length, 3);
 });
@@ -24,7 +31,8 @@ test('T2. Розподіл ліній: 27 осьових, 18 площинних 
 });
 
 test('T3. Через центр куба проходить 13 ліній, через кут — 7', () => {
-  const through = (x, y, z) => WINNING_LINES.filter((l) => l.some((c) => c[0] === x && c[1] === y && c[2] === z)).length;
+  const through = (x, y, z) =>
+    WINNING_LINES.filter((l) => l.some((c) => c[0] === x && c[1] === y && c[2] === z)).length;
   assert.equal(through(1, 1, 1), 13);
   assert.equal(through(0, 0, 0), 7);
 });
@@ -32,7 +40,14 @@ test('T3. Через центр куба проходить 13 ліній, че�
 test('T4. Некоректні координати відхиляються (BAD_COORDS)', () => {
   const logic = new GameLogic();
   const b = new Board3D();
-  for (const [x, y, z] of [[3, 0, 0], [-1, 0, 0], [0, 0, 1.5], ['1', 0, 0], [null, 0, 0], [undefined, 1, 1]]) {
+  for (const [x, y, z] of [
+    [3, 0, 0],
+    [-1, 0, 0],
+    [0, 0, 1.5],
+    ['1', 0, 0],
+    [null, 0, 0],
+    [undefined, 1, 1],
+  ]) {
     const r = logic.validateMove(b, x, y, z);
     assert.equal(r.success, false);
     assert.equal(r.code, ErrorCodes.BAD_COORDS);
@@ -49,10 +64,17 @@ test('T5. Хід у зайняту клітинку відхиляється (CE
 
 test('T6. Перший хід у центр заборонено, якщо правило увімкнене', () => {
   const b = new Board3D();
-  assert.equal(new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).code, ErrorCodes.CENTER_FORBIDDEN);
+  assert.equal(
+    new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).code,
+    ErrorCodes.CENTER_FORBIDDEN,
+  );
   assert.equal(new GameLogic({ forbidCenterFirstMove: false }).validateMove(b, 1, 1, 1).success, true);
   b.set(0, 0, 0, 'X');
-  assert.equal(new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).success, true, 'після першого ходу центр доступний');
+  assert.equal(
+    new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).success,
+    true,
+    'після першого ходу центр доступний',
+  );
 });
 
 test('T7. Виграш визначається для кожної з 49 ліній', () => {
@@ -66,10 +88,13 @@ test('T7. Виграш визначається для кожної з 49 лін
 
 test('T8. Два символи в лінії або змішана лінія — не виграш', () => {
   const b = new Board3D();
-  b.set(0, 0, 0, 'X'); b.set(1, 0, 0, 'X'); b.set(2, 0, 0, 'O');
+  b.set(0, 0, 0, 'X');
+  b.set(1, 0, 0, 'X');
+  b.set(2, 0, 0, 'O');
   assert.equal(GameLogic.findWinningLine(b, 1, 0, 0), null);
   const b2 = new Board3D();
-  b2.set(0, 0, 0, 'X'); b2.set(1, 1, 1, 'X');
+  b2.set(0, 0, 0, 'X');
+  b2.set(1, 1, 1, 'X');
   assert.equal(GameLogic.findWinningLine(b2, 1, 1, 1), null);
 });
 

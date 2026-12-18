@@ -1,133 +1,227 @@
 <!doctype html>
 <html lang="uk">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3D Хрестики-нулики</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Neucha&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css">
-  <script type="importmap">
-    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
-  </script>
-</head>
-<body>
-  <div class="paper" aria-hidden="true"></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3D Хрестики-нулики</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Neucha&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+    </script>
+  </head>
+  <body>
+    <div class="paper" aria-hidden="true"></div>
 
-  <!-- Вхід -->
-  <main id="screen-login" class="screen" hidden>
-    <section class="sheet login">
-      <h1 class="title">Хрестики-нулики<span class="title-3d">у кубі</span></h1>
-      <p class="lead">Поле 3×3×3, двоє гравців, 49 способів виграти. Займіть три клітинки на одній прямій — уздовж ряду, стовпця, по діагоналі шару або навскіс через увесь куб. Але на полі у кожного лише три фігури: четвертий хід прибирає вашу найстарішу.</p>
-      <div id="login-google" class="login-block" hidden>
-        <a class="btn btn-ink" href="/auth/google">Увійти через Google</a>
-      </div>
-      <form id="login-dev" class="login-block" hidden>
-        <label for="dev-name">Ім'я гравця (тестовий вхід)</label>
-        <div class="row">
-          <input id="dev-name" name="name" minlength="2" maxlength="32" required autocomplete="nickname" placeholder="Наприклад, Дмитро">
-          <button class="btn" type="submit">Увійти</button>
-        </div>
-        <p class="hint">Тестовий вхід увімкнено на сервері (DEV_LOGIN). Щоб зіграти самому з собою, відкрийте другу вкладку в режимі інкогніто й увійдіть під іншим ім'ям.</p>
-      </form>
-      <p id="login-none" class="notice" hidden>Вхід не налаштовано: задайте GOOGLE_CLIENT_ID і GOOGLE_CLIENT_SECRET або DEV_LOGIN=true у файлі .env.</p>
-      <p id="login-error" class="notice" role="alert" hidden></p>
-    </section>
-  </main>
-
-  <!-- Лобі -->
-  <main id="screen-lobby" class="screen" hidden>
-    <header class="topbar">
-      <span class="brand">Хрестики-нулики у кубі</span>
-      <span class="me"><span id="me-name"></span> <span class="rating" id="me-rating"></span></span>
-      <button id="btn-logout" class="btn btn-quiet" type="button">Вийти</button>
-    </header>
-    <div class="lobby">
-      <section class="sheet play">
-        <h2>Нова партія</h2>
-        <fieldset class="modes" id="modes">
-          <legend>Режим</legend>
-        </fieldset>
-        <button id="btn-quick" class="btn btn-ink btn-big" type="button">Знайти суперника</button>
-        <button id="btn-room" class="btn btn-big" type="button">Створити кімнату для друга</button>
-        <form id="join-form" class="join">
-          <label for="join-code">Маєте код кімнати?</label>
-          <div class="row">
-            <input id="join-code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC123" pattern="[A-Za-z0-9]{6}" required>
-            <button class="btn" type="submit">Приєднатися</button>
+    <!-- Вхід -->
+    <main id="screen-login" class="screen" hidden>
+      <section class="sheet login">
+        <h1 class="title">Хрестики-нулики<span class="title-3d">у кубі</span></h1>
+        <p class="lead">
+          Поле 3×3×3, двоє гравців, 49 способів виграти. Займіть три клітинки на одній прямій — уздовж ряду, стовпця, по
+          діагоналі шару або навскіс через увесь куб. Але на полі у кожного лише три фігури: четвертий хід прибирає вашу
+          найстарішу.
+        </p>
+        <div class="auth">
+          <div class="tabs" role="tablist" aria-label="Вхід або реєстрація">
+            <button type="button" role="tab" id="tab-login" aria-selected="true" aria-controls="form-login">
+              Вхід
+            </button>
+            <button type="button" role="tab" id="tab-register" aria-selected="false" aria-controls="form-register">
+              Реєстрація
+            </button>
           </div>
-        </form>
-        <dl class="stats" id="stats">
-          <div><dt>Перемоги</dt><dd id="st-wins">0</dd></div>
-          <div><dt>Поразки</dt><dd id="st-losses">0</dd></div>
-          <div><dt>Нічиї</dt><dd id="st-draws">0</dd></div>
-        </dl>
-      </section>
-      <section class="sheet">
-        <h2>Мої партії</h2>
-        <table class="table" id="history">
-          <thead><tr><th>Суперник</th><th>Режим</th><th>Грав за</th><th>Результат</th><th>Ходів</th><th>Коли</th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <p class="empty" id="history-empty">Тут з'явиться історія ваших партій. Почніть першу кнопкою «Знайти суперника».</p>
-      </section>
-      <section class="sheet">
-        <h2>Найкращі гравці</h2>
-        <ol class="leaders" id="leaders"></ol>
-      </section>
-    </div>
-  </main>
 
-  <!-- Очікування -->
-  <main id="screen-wait" class="screen" hidden>
-    <section class="sheet wait">
-      <h2 id="wait-title">Шукаємо суперника…</h2>
-      <p class="wait-mode" id="wait-mode"></p>
-      <div id="wait-room" hidden>
-        <p>Надішліть цей код другу. Гра почнеться, щойно він приєднається.</p>
-        <p class="code" id="room-code">——————</p>
-        <button id="btn-copy" class="btn" type="button">Скопіювати код</button>
+          <form id="form-login" class="auth-form" role="tabpanel" aria-labelledby="tab-login">
+            <label for="login-email">E-mail</label>
+            <input id="login-email" type="email" required autocomplete="email" />
+            <label for="login-password">Пароль</label>
+            <input id="login-password" type="password" required autocomplete="current-password" />
+            <button class="btn btn-ink" type="submit">Увійти</button>
+          </form>
+
+          <form id="form-register" class="auth-form" role="tabpanel" aria-labelledby="tab-register" hidden>
+            <label for="reg-name">Ім'я в грі</label>
+            <input id="reg-name" required minlength="2" maxlength="32" autocomplete="nickname" />
+            <label for="reg-email">E-mail</label>
+            <input id="reg-email" type="email" required autocomplete="email" />
+            <label for="reg-password">Пароль</label>
+            <input id="reg-password" type="password" required minlength="8" autocomplete="new-password" />
+            <p class="hint">Щонайменше 8 символів.</p>
+            <button class="btn btn-ink" type="submit">Зареєструватися</button>
+          </form>
+
+          <p id="auth-error" class="notice" role="alert" hidden></p>
+
+          <div id="login-google" hidden>
+            <p class="or">або</p>
+            <a class="btn btn-google" href="/auth/google">Продовжити з Google</a>
+            <p class="hint">Акаунта ще немає — створимо автоматично.</p>
+          </div>
+        </div>
+
+        <details id="login-dev" class="dev" hidden>
+          <summary>Тестовий вхід без пароля (для розробки)</summary>
+          <form id="form-dev" class="row">
+            <input
+              id="dev-name"
+              name="name"
+              minlength="2"
+              maxlength="32"
+              required
+              placeholder="Ім'я"
+              aria-label="Ім'я"
+            />
+            <button class="btn" type="submit">Увійти</button>
+          </form>
+          <p class="hint">Щоб зіграти самому з собою, відкрийте другу вкладку інкогніто й увійдіть під іншим ім'ям.</p>
+        </details>
+        <p id="login-error" class="notice" role="alert" hidden></p>
+      </section>
+    </main>
+
+    <!-- Лобі -->
+    <main id="screen-lobby" class="screen" hidden>
+      <header class="topbar">
+        <span class="brand">Хрестики-нулики у кубі</span>
+        <span class="me"><span id="me-name"></span> <span class="rating" id="me-rating"></span></span>
+        <button id="btn-logout" class="btn btn-quiet" type="button">Вийти</button>
+      </header>
+      <div class="lobby">
+        <section class="sheet play">
+          <h2>Нова партія</h2>
+          <fieldset class="modes" id="modes">
+            <legend>Режим</legend>
+          </fieldset>
+          <button id="btn-quick" class="btn btn-ink btn-big" type="button">Знайти суперника</button>
+          <button id="btn-room" class="btn btn-big" type="button">Створити кімнату для друга</button>
+          <form id="join-form" class="join">
+            <label for="join-code">Маєте код кімнати?</label>
+            <div class="row">
+              <input
+                id="join-code"
+                maxlength="6"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="ABC123"
+                pattern="[A-Za-z0-9]{6}"
+                required
+              />
+              <button class="btn" type="submit">Приєднатися</button>
+            </div>
+          </form>
+          <dl class="stats" id="stats">
+            <div>
+              <dt>Перемоги</dt>
+              <dd id="st-wins">0</dd>
+            </div>
+            <div>
+              <dt>Поразки</dt>
+              <dd id="st-losses">0</dd>
+            </div>
+            <div>
+              <dt>Нічиї</dt>
+              <dd id="st-draws">0</dd>
+            </div>
+          </dl>
+        </section>
+        <section class="sheet">
+          <h2>Мої партії</h2>
+          <table class="table" id="history">
+            <thead>
+              <tr>
+                <th>Суперник</th>
+                <th>Режим</th>
+                <th>Грав за</th>
+                <th>Результат</th>
+                <th>Ходів</th>
+                <th>Коли</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p class="empty" id="history-empty">
+            Тут з'явиться історія ваших партій. Почніть першу кнопкою «Знайти суперника».
+          </p>
+        </section>
+        <section class="sheet">
+          <h2>Найкращі гравці</h2>
+          <ol class="leaders" id="leaders"></ol>
+        </section>
       </div>
-      <p id="wait-queue" class="lead">Щойно ще хтось натисне «Знайти суперника», партія почнеться.</p>
-      <button id="btn-cancel-wait" class="btn btn-quiet" type="button">Скасувати</button>
-    </section>
-  </main>
+    </main>
 
-  <!-- Гра -->
-  <main id="screen-game" class="screen screen-game" hidden>
-    <canvas id="scene" aria-label="Тривимірне ігрове поле 3×3×3"></canvas>
-    <header class="hud">
-      <div class="side side-x" id="hud-x"><span class="glyph">✕</span><span class="who"></span><span class="pr"></span></div>
-      <div class="turn-box"><div class="turn" id="hud-turn" aria-live="polite"></div><div class="moves" id="hud-moves"></div><div class="timer" id="hud-timer" hidden></div></div>
-      <div class="side side-o" id="hud-o"><span class="glyph">○</span><span class="who"></span><span class="pr"></span></div>
-    </header>
-    <aside class="layers" aria-label="Шари поля (альтернативний спосіб вибору клітинки)">
-      <p class="layers-hint">Шари знизу вгору. Клітинку можна обрати тут або на кубі.</p>
-      <p class="layers-hint" id="rule-hint"></p>
-      <div id="layer-2" class="layer"><span class="layer-name">Верхній</span><div class="grid"></div></div>
-      <div id="layer-1" class="layer"><span class="layer-name">Середній</span><div class="grid"></div></div>
-      <div id="layer-0" class="layer"><span class="layer-name">Нижній</span><div class="grid"></div></div>
-    </aside>
-    <footer class="game-foot">
-      <span class="hint">Тягніть мишею, щоб обертати куб; колесо — масштаб.</span>
-      <button id="btn-surrender" class="btn btn-quiet" type="button">Здатися</button>
-    </footer>
-    <div id="result" class="result" hidden role="dialog" aria-labelledby="result-title">
-      <div class="sheet">
-        <h2 id="result-title"></h2>
-        <p id="result-text"></p>
-        <p id="result-rating" class="rating-change"></p>
-        <div class="row">
-          <button id="btn-again" class="btn btn-ink" type="button">Знайти нового суперника</button>
-          <button id="btn-lobby" class="btn" type="button">До лобі</button>
+    <!-- Очікування -->
+    <main id="screen-wait" class="screen" hidden>
+      <section class="sheet wait">
+        <h2 id="wait-title">Шукаємо суперника…</h2>
+        <p class="wait-mode" id="wait-mode"></p>
+        <div id="wait-room" hidden>
+          <p>Надішліть цей код другу. Гра почнеться, щойно він приєднається.</p>
+          <p class="code" id="room-code">——————</p>
+          <button id="btn-copy" class="btn" type="button">Скопіювати код</button>
+        </div>
+        <p id="wait-queue" class="lead">Щойно ще хтось натисне «Знайти суперника», партія почнеться.</p>
+        <button id="btn-cancel-wait" class="btn btn-quiet" type="button">Скасувати</button>
+      </section>
+    </main>
+
+    <!-- Гра -->
+    <main id="screen-game" class="screen screen-game" hidden>
+      <canvas id="scene" aria-label="Тривимірне ігрове поле 3×3×3"></canvas>
+      <header class="hud">
+        <div class="side side-x" id="hud-x">
+          <span class="glyph">✕</span><span class="who"></span><span class="pr"></span>
+        </div>
+        <div class="turn-box">
+          <div class="turn" id="hud-turn" aria-live="polite"></div>
+          <div class="moves" id="hud-moves"></div>
+          <div class="timer" id="hud-timer" hidden></div>
+        </div>
+        <div class="side side-o" id="hud-o">
+          <span class="glyph">○</span><span class="who"></span><span class="pr"></span>
+        </div>
+      </header>
+      <aside class="layers" aria-label="Шари поля (альтернативний спосіб вибору клітинки)">
+        <p class="layers-hint">Шари знизу вгору. Клітинку можна обрати тут або на кубі.</p>
+        <p class="layers-hint" id="rule-hint"></p>
+        <div id="layer-2" class="layer">
+          <span class="layer-name">Верхній</span>
+          <div class="grid"></div>
+        </div>
+        <div id="layer-1" class="layer">
+          <span class="layer-name">Середній</span>
+          <div class="grid"></div>
+        </div>
+        <div id="layer-0" class="layer">
+          <span class="layer-name">Нижній</span>
+          <div class="grid"></div>
+        </div>
+      </aside>
+      <footer class="game-foot">
+        <span class="hint">Тягніть мишею, щоб обертати куб; колесо — масштаб.</span>
+        <button id="btn-surrender" class="btn btn-quiet" type="button">Здатися</button>
+      </footer>
+      <div id="result" class="result" hidden role="dialog" aria-labelledby="result-title">
+        <div class="sheet">
+          <h2 id="result-title"></h2>
+          <p id="result-text"></p>
+          <p id="result-rating" class="rating-change"></p>
+          <div class="row">
+            <button id="btn-again" class="btn btn-ink" type="button">Знайти нового суперника</button>
+            <button id="btn-lobby" class="btn" type="button">До лобі</button>
+          </div>
         </div>
       </div>
-    </div>
-  </main>
+    </main>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script type="module" src="/js/main.js"></script>
-</body>
+    <script type="module" src="/js/main.js"></script>
+  </body>
 </html>

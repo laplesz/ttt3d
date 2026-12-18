@@ -1,9 +1,17 @@
 'use strict';
-// Вхід через Google OAuth: /auth/google -> Google -> /auth/google/callback -> cookie сесії.
-// /auth/dev — вхід просто за іменем, тільки для розробки (DEV_LOGIN=true).
+// Вхід і реєстрація:
+//   POST /auth/register, POST /auth/login — e-mail і пароль;
+//   /auth/google -> Google -> /auth/google/callback — через Google;
+//   POST /auth/dev — просто за іменем, тільки для розробки (DEV_LOGIN=true).
+// Після будь-якого входу видаємо cookie сесії.
 const crypto = require('node:crypto');
 const express = require('express');
 const { COOKIE_NAME, createToken, verifyToken } = require('./session');
+const { hashPassword, verifyPassword, DUMMY_HASH } = require('./password');
+const { rateLimit } = require('./rateLimit');
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PASSWORD = 8;
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -16,6 +24,11 @@ class AuthController {
     this.players = playerRepository;
     this.fetch = fetchImpl;
     this.log = logger;
+    this.limiter = rateLimit({
+      windowMs: 10 * 60 * 1000,
+      max: config.authRateLimit,
+      message: 'Забагато спроб входу. Спробуйте за кілька хвилин.',
+    });
   }
 
   get googleEnabled() {
@@ -55,6 +68,56 @@ class AuthController {
 
   router() {
     const r = express.Router();
+    const fail = (res, status, error, message) => res.status(status).json({ error, message });
+
+    r.post('/register', this.limiter, express.json(), async (req, res, next) => {
+      const username = String(req.body?.username || '').trim();
+      const email = String(req.body?.email || '')
+        .trim()
+        .toLowerCase();
+      const password = String(req.body?.password || '');
+      if (username.length < 2 || username.length > 32) {
+        return fail(res, 400, 'BAD_USERNAME', "Ім'я має містити від 2 до 32 символів.");
+      }
+      if (!EMAIL_RE.test(email) || email.length > 255) {
+        return fail(res, 400, 'BAD_EMAIL', 'Схоже, e-mail введено з помилкою.');
+      }
+      if (password.length < MIN_PASSWORD || password.length > 200) {
+        return fail(res, 400, 'WEAK_PASSWORD', `Пароль має бути не коротший за ${MIN_PASSWORD} символів.`);
+      }
+      try {
+        if (await this.players.findByEmail(email)) {
+          return fail(res, 409, 'EMAIL_TAKEN', 'Цей e-mail уже зареєстровано. Увійдіть або скористайтеся Google.');
+        }
+        const player = await this.players.create({ username, email, passwordHash: await hashPassword(password) });
+        if (!player)
+          return fail(res, 409, 'EMAIL_TAKEN', 'Цей e-mail уже зареєстровано. Увійдіть або скористайтеся Google.');
+        this.issueSession(res, player);
+        return res.status(201).json({ player: publicPlayer(player) });
+      } catch (err) {
+        return next(err);
+      }
+    });
+
+    r.post('/login', this.limiter, express.json(), async (req, res, next) => {
+      const email = String(req.body?.email || '')
+        .trim()
+        .toLowerCase();
+      const password = String(req.body?.password || '');
+      try {
+        const found = await this.players.findByEmail(email);
+        // однакова відповідь і для неіснуючого e-mail, і для неправильного пароля
+        const ok = await verifyPassword(password, found?.passwordHash || (await DUMMY_HASH));
+        if (!found || !found.passwordHash || !ok) {
+          return fail(res, 401, 'BAD_CREDENTIALS', 'Неправильний e-mail або пароль.');
+        }
+        const player = await this.players.findById(found.id);
+        this.issueSession(res, player);
+        return res.json({ player: publicPlayer(player) });
+      } catch (err) {
+        return next(err);
+      }
+    });
 
     r.get('/google', (req, res) => {
       if (!this.googleEnabled) return res.redirect('/?error=google_not_configured');
@@ -79,11 +142,8 @@ class AuthController {
       if (!code || !state || state !== expectedState) return res.redirect('/?error=bad_state');
       try {
         const profile = await this.fetchGoogleProfile(String(code));
-        const player = await this.players.upsertByGoogleId({
-          googleId: profile.sub,
-          username: (profile.name || profile.email || 'Гравець').slice(0, 64),
-          email: profile.email || '',
-        });
+        const player = await this.playerFromGoogle(profile);
+        if (!player) return res.redirect('/?error=email_taken');
         this.issueSession(res, player);
         return res.redirect('/');
       } catch (err) {
@@ -100,10 +160,12 @@ class AuthController {
       }
       try {
         const player = await this.players.upsertByGoogleId({
-          googleId: `dev:${name.toLowerCase()}`, username: name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@dev.local`,
+          googleId: `dev:${name.toLowerCase()}`,
+          username: name,
+          email: `${name.toLowerCase().replace(/\s+/g, '.')}@dev.local`,
         });
         this.issueSession(res, player);
-        return res.json({ player });
+        return res.json({ player: publicPlayer(player) });
       } catch (err) {
         return next(err);
       }
@@ -115,6 +177,24 @@ class AuthController {
     });
 
     return r;
+  }
+
+  // Знаходимо гравця за Google-акаунтом. Якщо його ще немає, але є акаунт з тим самим
+  // підтвердженим e-mail (реєстрація з паролем) — прив'язуємо Google до нього. Інакше — новий гравець.
+  async playerFromGoogle(profile) {
+    const byGoogle = await this.players.findByGoogleId(profile.sub);
+    if (byGoogle) return byGoogle;
+    const email = String(profile.email || '').toLowerCase();
+    const byEmail = email ? await this.players.findByEmail(email) : null;
+    if (byEmail) {
+      if (profile.email_verified !== true || byEmail.googleId) return null;
+      return this.players.linkGoogle(byEmail.id, profile.sub);
+    }
+    return this.players.create({
+      googleId: profile.sub,
+      username: String(profile.name || email.split('@')[0] || 'Гравець').slice(0, 32),
+      email: email || `${profile.sub}@google.local`,
+    });
   }
 
   async fetchGoogleProfile(code) {
@@ -137,6 +217,10 @@ class AuthController {
     if (!profile.sub) throw new Error('profile without sub');
     return profile;
   }
+}
+
+function publicPlayer({ id, username, email, rating }) {
+  return { id, username, email, rating };
 }
 
 module.exports = { AuthController };
