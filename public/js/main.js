@@ -1,5 +1,6 @@
 import { Net } from './net.js';
 import * as ui from './ui-manager.js';
+import { setSize, coords } from './board.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -10,7 +11,6 @@ const app = {
   scene: null,
   state: null,
   pending: false, // чекаємо відповіді на хід
-  mode: null,
   deadline: null,
 };
 
@@ -22,23 +22,6 @@ setInterval(() => {
   }
   ui.renderTimer(Math.max(0, app.deadline - performance.now()), app.state.yourTurn);
 }, 250);
-
-const MODE_KEY = 'ttt3d.mode';
-function loadMode() {
-  try {
-    return localStorage.getItem(MODE_KEY);
-  } catch {
-    return null;
-  }
-}
-function saveMode(id) {
-  app.mode = id;
-  try {
-    localStorage.setItem(MODE_KEY, id);
-  } catch {
-    /* сховище недоступне — не страшно */
-  }
-}
 
 const LOGIN_ERRORS = {
   google_not_configured: 'Вхід через Google не налаштовано на сервері.',
@@ -58,9 +41,7 @@ async function api(path, opts) {
 
 async function boot() {
   app.config = await api('/api/config');
-  const ids = app.config.modes.map((m) => m.id);
-  app.mode = ids.includes(loadMode()) ? loadMode() : app.config.defaultMode;
-  ui.renderModes(app.config.modes, app.mode, saveMode);
+  setSize(app.config.boardSize);
   const params = new URLSearchParams(location.search);
   if (params.get('error')) {
     const el = $('#login-error');
@@ -246,11 +227,11 @@ function connect() {
     else if (!net.stopped) ui.toast('З’єднання втрачено. Підключаємося знову…', { bad: true, ms: 0 });
   });
 
-  net.on('queue:waiting', ({ mode }) => showWait(null, mode));
+  net.on('queue:waiting', () => showWait(null));
   net.on('queue:left', () => {
     ui.show('lobby');
   });
-  net.on('room:created', ({ code, mode }) => showWait(code, mode));
+  net.on('room:created', ({ code }) => showWait(code));
   net.on('match:canceled', () => {
     ui.show('lobby');
     refreshLobby();
@@ -279,16 +260,15 @@ function connect() {
   net.connect();
 }
 
-$('#btn-quick').addEventListener('click', () => app.net.send('queue:join', { mode: app.mode }));
-$('#btn-room').addEventListener('click', () => app.net.send('room:create', { mode: app.mode }));
+$('#btn-quick').addEventListener('click', () => app.net.send('queue:join'));
+$('#btn-room').addEventListener('click', () => app.net.send('room:create'));
 $('#join-form').addEventListener('submit', (e) => {
   e.preventDefault();
   app.net.send('room:join', { code: $('#join-code').value.trim().toUpperCase() });
 });
 
-function showWait(code, mode) {
+function showWait(code) {
   $('#wait-title').textContent = code ? 'Кімнату створено' : 'Шукаємо суперника…';
-  $('#wait-mode').textContent = ui.MODE_TITLES[mode] ? `Режим: ${ui.MODE_TITLES[mode]}` : '';
   $('#wait-room').hidden = !code;
   $('#wait-queue').hidden = !!code;
   if (code) $('#room-code').textContent = code;
@@ -335,13 +315,8 @@ async function startGame(state) {
   await ensureScene();
   app.scene.resize();
   onState(state);
-  const max = state.rules?.maxPieces;
-  $('#rule-hint').textContent = max
-    ? `У кожного не більше ${max} фігур. Напівпрозора фігура зникне з наступним ходом її власника.`
-    : '';
   ui.toast(
-    `${state.yourSymbol === 'X' ? 'Ви граєте хрестиками і ходите першим.' : 'Ви граєте нуликами. Першим ходить суперник.'}${max ? ` На полі в кожного до ${max} фігур — четверта прибирає найстарішу.` : ''}`,
-    { ms: 6000 },
+    state.yourSymbol === 'X' ? 'Ви граєте хрестиками і ходите першим.' : 'Ви граєте нуликами. Першим ходить суперник.',
   );
 }
 
@@ -367,7 +342,6 @@ function render() {
     lastMove: s.lastMove,
     winningLine: s.winningLine,
     interactive,
-    fading: s.status === 'Active' ? ui.fadingCells(s) : [],
   });
   ui.renderHud(s);
   ui.renderLayers(s, interactive);
@@ -381,9 +355,7 @@ function makeMove(i) {
     ui.toast('Ця клітинка вже зайнята. Оберіть іншу.', { bad: true });
     return;
   }
-  const x = i % 3;
-  const y = Math.floor(i / 3) % 3;
-  const z = Math.floor(i / 9);
+  const [x, y, z] = coords(i);
   app.pending = true;
   render();
   app.net.send('move', { x, y, z });
@@ -392,10 +364,9 @@ function makeMove(i) {
 $('#btn-surrender').addEventListener('click', () => {
   if (window.confirm('Здатися? Суперникові буде зараховано перемогу.')) app.net.send('match:leave');
 });
-// шукаємо в тому ж режимі, що й минула партія
 $('#btn-again').addEventListener('click', () => {
   $('#result').hidden = true;
-  app.net.send('queue:join', { mode: app.state?.rules?.mode || app.mode });
+  app.net.send('queue:join');
 });
 $('#btn-lobby').addEventListener('click', () => {
   $('#result').hidden = true;

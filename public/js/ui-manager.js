@@ -1,3 +1,5 @@
+import { N, idx } from './board.js';
+
 const $ = (sel) => document.querySelector(sel);
 
 export const SCREENS = ['login', 'verify', 'lobby', 'wait', 'game'];
@@ -23,37 +25,6 @@ export function hideToast() {
 }
 
 const RESULT_WORD = { win: 'перемога', loss: 'поразка', draw: 'нічия' };
-export const MODE_TITLES = {};
-
-export function renderModes(modes, selected, onChange) {
-  const box = $('#modes');
-  box.querySelectorAll('.mode').forEach((el) => el.remove());
-  for (const m of modes) {
-    MODE_TITLES[m.id] = m.title;
-    const label = document.createElement('label');
-    label.className = 'mode';
-    const input = document.createElement('input');
-    input.type = 'radio';
-    input.name = 'mode';
-    input.value = m.id;
-    input.checked = m.id === selected;
-    input.addEventListener('change', () => onChange(m.id));
-    const title = document.createElement('span');
-    title.className = 'mode-title';
-    title.textContent = m.title;
-    if (m.ranked) {
-      const r = document.createElement('span');
-      r.className = 'mode-rank';
-      r.textContent = 'рейтинговий';
-      title.append(r);
-    }
-    const desc = document.createElement('span');
-    desc.className = 'mode-desc';
-    desc.textContent = m.description;
-    label.append(input, title, desc);
-    box.append(label);
-  }
-}
 const fmtDate = new Intl.DateTimeFormat('uk-UA', {
   day: 'numeric',
   month: 'short',
@@ -76,7 +47,6 @@ export function renderHistory(history) {
     const tr = document.createElement('tr');
     const cells = [
       [h.opponent],
-      [MODE_TITLES[h.mode] || '—'],
       [h.symbol === 'X' ? '✕' : '○', `sym-${h.symbol}`],
       [RESULT_WORD[h.result], `res-${h.result}`],
       [String(h.moves)],
@@ -108,41 +78,45 @@ export function renderLeaders(list, meId) {
   }
 }
 
-// міні-карти шарів: y — шар, стовпці — x, рядки — z
+// міні-карти шарів: згори — верхній шар (y = N-1); у сітці стовпці — x, рядки — z
 export function buildLayers(onPick, onHover) {
-  for (let y = 0; y < 3; y++) {
-    const grid = $(`#layer-${y} .grid`);
-    grid.replaceChildren();
-    for (let z = 0; z < 3; z++) {
-      for (let x = 0; x < 3; x++) {
+  const list = $('#layers-list');
+  list.parentElement.style.setProperty('--n', N);
+  list.replaceChildren();
+  for (let y = N - 1; y >= 0; y--) {
+    const layer = document.createElement('div');
+    layer.className = 'layer';
+    const name = document.createElement('span');
+    name.className = 'layer-name';
+    name.textContent = `Шар ${y + 1}${y === N - 1 ? ' (верхній)' : y === 0 ? ' (нижній)' : ''}`;
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'cellbtn';
-        b.dataset.index = String(x + y * 3 + z * 9);
-        b.setAttribute('aria-label', `Клітинка x=${x}, y=${y}, z=${z}`);
+        b.dataset.index = String(idx(x, y, z));
+        b.setAttribute('aria-label', `Шар ${y + 1}, x=${x + 1}, z=${z + 1}`);
         b.addEventListener('click', () => onPick(Number(b.dataset.index)));
         b.addEventListener('mouseenter', () => onHover(Number(b.dataset.index)));
         b.addEventListener('mouseleave', () => onHover(-1));
         grid.append(b);
       }
     }
+    layer.append(name, grid);
+    list.append(layer);
   }
 }
 
-export function fadingCells(state) {
-  const n = state.nextToVanish || {};
-  return [n.X, n.O].filter(Boolean).map(([x, y, z]) => x + y * 3 + z * 9);
-}
-
 export function renderLayers(state, interactive) {
-  const win = new Set((state.winningLine || []).map(([x, y, z]) => x + y * 3 + z * 9));
-  const fading = new Set(state.status === 'Active' ? fadingCells(state) : []);
-  const last = state.lastMove ? state.lastMove.x + state.lastMove.y * 3 + state.lastMove.z * 9 : -1;
+  const win = new Set((state.winningLine || []).map((c) => idx(...c)));
+  const last = state.lastMove ? idx(state.lastMove.x, state.lastMove.y, state.lastMove.z) : -1;
   for (const b of document.querySelectorAll('.cellbtn')) {
     const i = Number(b.dataset.index);
     const v = state.board[i];
     b.textContent = v === 'X' ? '✕' : v === 'O' ? '○' : '';
-    b.className = `cellbtn${v ? ` ${v}` : ''}${i === last ? ' last' : ''}${win.has(i) ? ' win' : ''}${fading.has(i) ? ' fading' : ''}`;
+    b.className = `cellbtn${v ? ` ${v}` : ''}${i === last ? ' last' : ''}${win.has(i) ? ' win' : ''}`;
     b.disabled = !interactive || v !== null;
   }
 }
@@ -171,15 +145,12 @@ export function renderHud(state) {
     turn.textContent = 'Партію завершено';
     turn.className = 'turn';
   }
-  const limit = state.rules?.moveLimit;
-  const mode = MODE_TITLES[state.rules?.mode];
-  const move = limit ? `хід ${Math.min(state.moveCount + 1, limit)} із ${limit}` : `хід ${state.moveCount + 1}`;
-  $('#hud-moves').textContent = mode ? `${mode}, ${move}` : move;
+  $('#hud-moves').textContent = `хід ${state.moveCount + 1}`;
   $('#hud-moves').hidden = state.status !== 'Active';
 }
 
 const REASON = {
-  win: 'Три в ряд.',
+  win: 'Чотири в ряд.',
   disconnect: 'Суперник втратив з’єднання і не повернувся — технічна перемога.',
   surrender: 'Суперник здався.',
   timeout: 'Суперник не встиг походити — технічна перемога.',
@@ -190,10 +161,7 @@ export function renderResult(state, meId) {
   let text;
   if (state.winnerId === null) {
     title = 'Нічия';
-    text =
-      state.rules?.moveLimit && state.moveCount >= state.rules.moveLimit
-        ? `Минуло ${state.rules.moveLimit} ходів, а лінії так ніхто й не склав.`
-        : 'Усі 27 клітинок заповнені, а лінії немає.';
+    text = `Усі ${N * N * N} клітинок заповнені, а лінії немає.`;
   } else if (state.winnerId === meId) {
     title = 'Перемога!';
     text = REASON[state.endReason] || '';
@@ -206,7 +174,7 @@ export function renderResult(state, meId) {
           ? 'Ви здалися.'
           : state.endReason === 'timeout'
             ? 'Ви не встигли походити за відведений час — технічна поразка.'
-            : 'Суперник зібрав три в ряд.';
+            : 'Суперник зібрав чотири в ряд.';
   }
   $('#result-title').textContent = title;
   $('#result-text').textContent = text;
@@ -215,7 +183,7 @@ export function renderResult(state, meId) {
     const d = rc.after - rc.before;
     $('#result-rating').textContent = `Рейтинг: ${rc.before} → ${rc.after} (${d >= 0 ? '+' : ''}${d})`;
   } else {
-    $('#result-rating').textContent = state.rules?.ranked === false ? 'Товариська партія: рейтинг не змінюється.' : '';
+    $('#result-rating').textContent = '';
   }
   $('#result').hidden = false;
 }

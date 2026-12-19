@@ -1,5 +1,6 @@
 'use strict';
-// Правила поля 3x3x3. Виграшних ліній 49: 27 по осях, 18 діагоналей у шарах, 4 через увесь куб.
+// Правила поля 4x4x4: виграє той, хто займе 4 клітинки на одній прямій.
+// Таких ліній 76: 48 по осях, 24 діагоналі в шарах, 4 через увесь куб.
 const { Board3D } = require('../domain/Board3D');
 const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
 const t = require('../locale/uk');
@@ -45,13 +46,7 @@ function buildWinningLines() {
 
 const WINNING_LINES = Object.freeze(buildWinningLines());
 
-const CENTER = Object.freeze([1, 1, 1]);
-
 class GameLogic {
-  constructor(options = {}) {
-    this.forbidCenterFirstMove = options.forbidCenterFirstMove ?? false;
-  }
-
   static validateCoords(x, y, z) {
     if (![x, y, z].every(Board3D.inRange)) {
       return ServiceResult.fail(ErrorCodes.BAD_COORDS, t.BAD_COORDS);
@@ -60,14 +55,11 @@ class GameLogic {
   }
 
   // тільки правила поля; чия черга — перевіряє GameManager
-  validateMove(board, x, y, z) {
+  static validateMove(board, x, y, z) {
     const coords = GameLogic.validateCoords(x, y, z);
     if (!coords.success) return coords;
     if (!board.isFree(x, y, z)) {
       return ServiceResult.fail(ErrorCodes.CELL_OCCUPIED, t.CELL_OCCUPIED);
-    }
-    if (this.forbidCenterFirstMove && board.filled === 0 && x === CENTER[0] && y === CENTER[1] && z === CENTER[2]) {
-      return ServiceResult.fail(ErrorCodes.CENTER_FORBIDDEN, t.CENTER_FORBIDDEN);
     }
     return ServiceResult.ok();
   }
@@ -88,4 +80,4 @@ class GameLogic {
   }
 }
 
-module.exports = { GameLogic, WINNING_LINES, CENTER };
+module.exports = { GameLogic, WINNING_LINES };

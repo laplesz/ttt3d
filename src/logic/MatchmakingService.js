@@ -1,8 +1,7 @@
 'use strict';
-// Пошук суперника (своя черга на кожен режим) і кімнати за кодом.
+// Пошук суперника (черга) і кімнати за кодом.
 const { randomInt } = require('node:crypto');
 const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
-const { DEFAULT_MODE } = require('../domain/GameModes');
 const t = require('../locale/uk');
 
 // без 0/O і 1/I/L, щоб код не плутали
@@ -12,51 +11,33 @@ const CODE_LENGTH = 6;
 class MatchmakingService {
   constructor(gameManager) {
     this.gm = gameManager;
-    this.queues = new Map(Object.keys(gameManager.modes).map((id) => [id, []]));
+    this.queue = [];
   }
 
   isQueued(playerId) {
-    for (const q of this.queues.values()) if (q.some((p) => p.id === playerId)) return true;
-    return false;
-  }
-
-  removeFromQueues(playerId) {
-    let removed = false;
-    for (const [id, q] of this.queues) {
-      const rest = q.filter((p) => p.id !== playerId);
-      if (rest.length !== q.length) {
-        this.queues.set(id, rest);
-        removed = true;
-      }
-    }
-    return removed;
-  }
-
-  checkMode(modeId) {
-    return this.gm.getMode(modeId) ? null : ServiceResult.fail(ErrorCodes.UNKNOWN_MODE, t.UNKNOWN_MODE);
+    return this.queue.some((p) => p.id === playerId);
   }
 
   isBusy(playerId) {
     return this.isQueued(playerId) || this.gm.isBusy(playerId);
   }
 
-  async joinQueue(player, modeId = DEFAULT_MODE) {
-    const bad = this.checkMode(modeId);
-    if (bad) return bad;
+  async joinQueue(player) {
     if (this.isBusy(player.id)) return ServiceResult.fail(ErrorCodes.ALREADY_IN_MATCH, t.ALREADY_IN_MATCH);
-    const queue = this.queues.get(modeId);
-    const opponent = queue.shift();
+    const opponent = this.queue.shift();
     if (!opponent) {
-      queue.push(player);
-      this.gm.send(player.id, 'queue:waiting', { position: queue.length, mode: modeId });
+      this.queue.push(player);
+      this.gm.send(player.id, 'queue:waiting', { position: this.queue.length });
       return ServiceResult.ok({ waiting: true });
     }
     // хто чекав довше, той ходить першим
-    return this.gm.createMatch(opponent, player, modeId);
+    return this.gm.createMatch(opponent, player);
   }
 
   leaveQueue(playerId) {
-    if (this.removeFromQueues(playerId)) this.gm.send(playerId, 'queue:left', {});
+    const before = this.queue.length;
+    this.queue = this.queue.filter((p) => p.id !== playerId);
+    if (this.queue.length !== before) this.gm.send(playerId, 'queue:left', {});
     return ServiceResult.ok();
   }
 
@@ -68,33 +49,25 @@ class MatchmakingService {
     }
   }
 
-  async createRoom(player, modeId = DEFAULT_MODE) {
-    const bad = this.checkMode(modeId);
-    if (bad) return bad;
+  async createRoom(player) {
     if (this.isBusy(player.id)) return ServiceResult.fail(ErrorCodes.ALREADY_IN_MATCH, t.ALREADY_IN_MATCH);
-    return this.gm.createRoom(player, this.generateCode(), modeId);
+    return this.gm.createRoom(player, this.generateCode());
   }
 
   async joinRoom(player, code) {
     if (this.isBusy(player.id)) {
       const own = this.gm.getMatchOf(player.id);
-      if (
-        own &&
-        own.code &&
-        own.code ===
-          String(code || '')
-            .trim()
-            .toUpperCase()
-      ) {
-        return ServiceResult.fail(ErrorCodes.OWN_ROOM, t.OWN_ROOM);
-      }
+      const wanted = String(code || '')
+        .trim()
+        .toUpperCase();
+      if (own && own.code && own.code === wanted) return ServiceResult.fail(ErrorCodes.OWN_ROOM, t.OWN_ROOM);
       return ServiceResult.fail(ErrorCodes.ALREADY_IN_MATCH, t.ALREADY_IN_MATCH);
     }
     return this.gm.joinRoom(player, code);
   }
 
   async handleDisconnect(playerId) {
-    this.removeFromQueues(playerId);
+    this.queue = this.queue.filter((p) => p.id !== playerId);
     await this.gm.handleDisconnect(playerId);
   }
 }

@@ -124,7 +124,7 @@ class PrismaMatchRepository {
     this.prisma = prisma;
   }
 
-  async createWaiting(mode = 'pieces3') {
+  async createWaiting(mode = 'cube4') {
     const row = await this.prisma.match.create({ data: { status: 'Waiting', mode } });
     return { id: row.id, createdAt: row.createdAt };
   }

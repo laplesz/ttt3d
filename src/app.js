@@ -8,9 +8,8 @@ const cookieParser = require('cookie-parser');
 const { AuthController } = require('./controllers/AuthController');
 const { WebSocketController } = require('./controllers/WebSocketController');
 const { GameManager } = require('./logic/GameManager');
-const { GameLogic } = require('./logic/GameLogic');
 const { MatchmakingService } = require('./logic/MatchmakingService');
-const { buildModes, DEFAULT_MODE } = require('./domain/GameModes');
+const { Board3D } = require('./domain/Board3D');
 const swaggerUi = require('swagger-ui-express');
 const { buildSpec } = require('./docs/openapi');
 const { createMailer } = require('./services/mailer');
@@ -48,7 +47,6 @@ function createApp(config, options = {}) {
   const repos = options.repositories || createRepositories(config);
   const { playerRepository, matchRepository } = repos;
 
-  const modes = buildModes({ maxPieces: config.maxPieces, moveLimit: config.moveLimit, turnTimeMs: config.turnTimeMs });
   const mailer = options.mailer || createMailer(config, { logger, fetchImpl: options.fetchImpl });
   const authController = new AuthController({ config, playerRepository, mailer, fetchImpl: options.fetchImpl, logger });
   const wsController = new WebSocketController({ authController, playerRepository, logger });
@@ -56,10 +54,9 @@ function createApp(config, options = {}) {
     matchRepository,
     playerRepository,
     notifier: wsController,
-    logic: new GameLogic({ forbidCenterFirstMove: config.forbidCenterFirstMove }),
     reconnectGraceMs: config.reconnectGraceMs,
     eloK: config.eloK,
-    modes,
+    turnTimeMs: config.turnTimeMs,
     logger,
   });
   const matchmaking = new MatchmakingService(gameManager);
@@ -104,9 +101,8 @@ function createApp(config, options = {}) {
       googleEnabled: authController.googleEnabled,
       passwordAuth: true,
       devLogin: config.devLogin,
-      forbidCenterFirstMove: config.forbidCenterFirstMove,
-      modes: Object.values(modes),
-      defaultMode: DEFAULT_MODE,
+      boardSize: Board3D.SIZE,
+      turnTimeMs: config.turnTimeMs,
       reconnectGraceMs: config.reconnectGraceMs,
     }),
   );

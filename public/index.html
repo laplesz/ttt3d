@@ -23,9 +23,8 @@
       <section class="sheet login">
         <h1 class="title">Хрестики-нулики<span class="title-3d">у кубі</span></h1>
         <p class="lead">
-          Поле 3×3×3, двоє гравців, 49 способів виграти. Займіть три клітинки на одній прямій — уздовж ряду, стовпця, по
-          діагоналі шару або навскіс через увесь куб. Але на полі у кожного лише три фігури: четвертий хід прибирає вашу
-          найстарішу.
+          Куб 4×4×4, двоє гравців, 76 способів виграти. Займіть чотири клітинки на одній прямій — уздовж ряду, стовпця,
+          по діагоналі шару або навскіс через увесь куб.
         </p>
         <div class="auth">
           <div class="tabs" role="tablist" aria-label="Вхід або реєстрація">
@@ -122,9 +121,6 @@
       <div class="lobby">
         <section class="sheet play">
           <h2>Нова партія</h2>
-          <fieldset class="modes" id="modes">
-            <legend>Режим</legend>
-          </fieldset>
           <button id="btn-quick" class="btn btn-ink btn-big" type="button">Знайти суперника</button>
           <button id="btn-room" class="btn btn-big" type="button">Створити кімнату для друга</button>
           <form id="join-form" class="join">
@@ -163,7 +159,6 @@
             <thead>
               <tr>
                 <th>Суперник</th>
-                <th>Режим</th>
                 <th>Грав за</th>
                 <th>Результат</th>
                 <th>Ходів</th>
@@ -187,7 +182,6 @@
     <main id="screen-wait" class="screen" hidden>
       <section class="sheet wait">
         <h2 id="wait-title">Шукаємо суперника…</h2>
-        <p class="wait-mode" id="wait-mode"></p>
         <div id="wait-room" hidden>
           <p>Надішліть цей код другу. Гра почнеться, щойно він приєднається.</p>
           <p class="code" id="room-code">——————</p>
@@ -200,7 +194,7 @@
 
     <!-- Гра -->
     <main id="screen-game" class="screen screen-game" hidden>
-      <canvas id="scene" aria-label="Тривимірне ігрове поле 3×3×3"></canvas>
+      <canvas id="scene" aria-label="Тривимірне ігрове поле 4×4×4"></canvas>
       <header class="hud">
         <div class="side side-x" id="hud-x">
           <span class="glyph">✕</span><span class="who"></span><span class="pr"></span>
@@ -215,20 +209,8 @@
         </div>
       </header>
       <aside class="layers" aria-label="Шари поля (альтернативний спосіб вибору клітинки)">
-        <p class="layers-hint">Шари знизу вгору. Клітинку можна обрати тут або на кубі.</p>
-        <p class="layers-hint" id="rule-hint"></p>
-        <div id="layer-2" class="layer">
-          <span class="layer-name">Верхній</span>
-          <div class="grid"></div>
-        </div>
-        <div id="layer-1" class="layer">
-          <span class="layer-name">Середній</span>
-          <div class="grid"></div>
-        </div>
-        <div id="layer-0" class="layer">
-          <span class="layer-name">Нижній</span>
-          <div class="grid"></div>
-        </div>
+        <p class="layers-hint">Шари куба згори вниз. Клітинку можна обрати тут або на самому кубі.</p>
+        <div id="layers-list" class="layers-list"></div>
       </aside>
       <footer class="game-foot">
         <span class="hint">Тягніть мишею, щоб обертати куб; колесо — масштаб.</span>

@@ -4,7 +4,9 @@
 const { Match, MatchStatus, EndReason } = require('../domain/Match');
 const { GameLogic } = require('./GameLogic');
 const Elo = require('./Elo');
-const { buildModes, DEFAULT_MODE } = require('../domain/GameModes');
+
+// у базі в кожної партії записано режим; зараз він один — куб 4x4x4
+const CURRENT_MODE = 'cube4';
 const { ServiceResult, ErrorCodes } = require('../common/ServiceResult');
 const t = require('../locale/uk');
 
@@ -13,22 +15,17 @@ class GameManager {
     matchRepository,
     playerRepository,
     notifier,
-    logic,
     reconnectGraceMs = 15000,
     eloK = 32,
-    maxPieces = 3,
-    moveLimit = 60,
     turnTimeMs = 0,
-    modes,
     logger = console,
   }) {
     this.matchRepository = matchRepository;
     this.playerRepository = playerRepository;
     this.notifier = notifier;
-    this.logic = logic || new GameLogic();
     this.reconnectGraceMs = reconnectGraceMs;
     this.eloK = eloK;
-    this.modes = modes || buildModes({ maxPieces, moveLimit, turnTimeMs });
+    this.rules = { turnTimeMs };
     this.log = logger;
 
     this.matches = new Map(); // matchId -> Match
@@ -68,14 +65,9 @@ class GameManager {
     return id ? this.matches.get(id) : null;
   }
 
-  getMode(modeId = DEFAULT_MODE) {
-    return Object.prototype.hasOwnProperty.call(this.modes, modeId) ? this.modes[modeId] : null;
-  }
-
-  async createMatch(playerA, playerB, modeId = DEFAULT_MODE) {
-    const mode = this.getMode(modeId);
-    const row = await this.matchRepository.createWaiting(mode.id);
-    const match = new Match({ id: row.id, createdAt: row.createdAt, rules: mode });
+  async createMatch(playerA, playerB) {
+    const row = await this.matchRepository.createWaiting();
+    const match = new Match({ id: row.id, createdAt: row.createdAt, rules: this.rules });
     for (const p of [playerA, playerB]) {
       const symbol = match.addPlayer(p);
       await this.matchRepository.addPlayer(match.id, p.id, symbol);
@@ -86,16 +78,15 @@ class GameManager {
     return ServiceResult.ok(match);
   }
 
-  async createRoom(player, code, modeId = DEFAULT_MODE) {
-    const mode = this.getMode(modeId);
-    const row = await this.matchRepository.createWaiting(mode.id);
-    const match = new Match({ id: row.id, code, createdAt: row.createdAt, rules: mode });
+  async createRoom(player, code) {
+    const row = await this.matchRepository.createWaiting();
+    const match = new Match({ id: row.id, code, createdAt: row.createdAt, rules: this.rules });
     const symbol = match.addPlayer(player);
     await this.matchRepository.addPlayer(match.id, player.id, symbol);
     this.matches.set(match.id, match);
     this.playerMatch.set(player.id, match.id);
     this.rooms.set(code, match.id);
-    this.send(player.id, 'room:created', { code, matchId: match.id, mode: mode.id });
+    this.send(player.id, 'room:created', { code, matchId: match.id });
     return ServiceResult.ok(match);
   }
 
@@ -128,7 +119,7 @@ class GameManager {
     await this.matchRepository.activate(match.id);
     this.startTurnTimer(match);
     this.log.info?.(
-      `[match ${match.id.slice(0, 8)}] start (${match.rules.mode}): ${match.players.map((p) => `${p.username}(${p.symbol})`).join(' vs ')}`,
+      `[match ${match.id.slice(0, 8)}] start: ${match.players.map((p) => `${p.username}(${p.symbol})`).join(' vs ')}`,
     );
     this.broadcastState(match, 'match:start');
   }
@@ -146,7 +137,7 @@ class GameManager {
         return ServiceResult.fail(ErrorCodes.NOT_YOUR_TURN, t.NOT_YOUR_TURN);
       }
       const { x, y, z } = move || {};
-      const valid = this.logic.validateMove(match.board, x, y, z);
+      const valid = GameLogic.validateMove(match.board, x, y, z);
       if (!valid.success) return valid;
 
       // спершу в базу, потім у пам'ять (зниклі фігури не пишемо, їх видно з порядку ходів)
@@ -157,7 +148,7 @@ class GameManager {
       const line = GameLogic.findWinningLine(match.board, x, y, z);
       if (line) {
         await this.finishMatch(match, { winnerId: playerId, reason: EndReason.Win, winningLine: line });
-      } else if (GameLogic.isDraw(match.board) || match.moveLimitReached()) {
+      } else if (GameLogic.isDraw(match.board)) {
         await this.finishMatch(match, { winnerId: null, reason: EndReason.Draw });
       } else {
         match.passTurn();
@@ -198,27 +189,21 @@ class GameManager {
 
   async finishMatch(match, { winnerId, reason, winningLine = null }) {
     const [a, b] = match.players;
-    let ra = a.rating;
-    let rb = b.rating;
-    if (match.rules.ranked) {
-      const scoreA = winnerId === null ? 0.5 : winnerId === a.id ? 1 : 0;
-      [ra, rb] = Elo.update(a.rating, b.rating, scoreA, this.eloK);
-      match.ratingChanges = {
-        [a.id]: { before: a.rating, after: ra },
-        [b.id]: { before: b.rating, after: rb },
-      };
-    }
+    const scoreA = winnerId === null ? 0.5 : winnerId === a.id ? 1 : 0;
+    const [ra, rb] = Elo.update(a.rating, b.rating, scoreA, this.eloK);
+    match.ratingChanges = {
+      [a.id]: { before: a.rating, after: ra },
+      [b.id]: { before: b.rating, after: rb },
+    };
 
     match.finish({ winnerId, reason, winningLine });
     try {
       await this.matchRepository.finish(match.id, {
         winnerId,
-        ratings: match.rules.ranked
-          ? [
-              { playerId: a.id, rating: ra },
-              { playerId: b.id, rating: rb },
-            ]
-          : [],
+        ratings: [
+          { playerId: a.id, rating: ra },
+          { playerId: b.id, rating: rb },
+        ],
       });
       a.rating = ra;
       b.rating = rb;
@@ -324,18 +309,17 @@ class GameManager {
   }
 
   // Після перезапуску сервера піднімаємо активні партії з бази: відтворюємо всі ходи по черзі
-  // (разом із зниклими фігурами) і чекаємо, поки гравці перепідключаться.
+  // і чекаємо, поки гравці перепідключаться. Партії старих режимів (поле 3x3x3) просто скасовуємо.
   async restoreActive() {
     const rows = await this.matchRepository.loadActive();
     let restored = 0;
     for (const row of rows) {
-      const mode = this.getMode(row.mode);
       const [x, o] = ['X', 'O'].map((s) => row.players.find((p) => p.symbol === s));
-      if (!mode || !x || !o) {
+      if (row.mode !== CURRENT_MODE || !x || !o) {
         await this.matchRepository.cancel(row.id);
         continue;
       }
-      const match = new Match({ id: row.id, createdAt: row.createdAt, rules: mode });
+      const match = new Match({ id: row.id, createdAt: row.createdAt, rules: this.rules });
       match.addPlayer(x);
       match.addPlayer(o);
       match.start();
@@ -360,7 +344,7 @@ class GameManager {
     if (!match) return;
     await this.withLock(match.id, async () => {
       if (match.status === MatchStatus.Waiting) {
-        this.send(playerId, 'room:created', { code: match.code, matchId: match.id, mode: match.rules.mode });
+        this.send(playerId, 'room:created', { code: match.code, matchId: match.id });
         return;
       }
       if (match.status !== MatchStatus.Active) return;

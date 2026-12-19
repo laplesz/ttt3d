@@ -1,6 +1,6 @@
 'use strict';
-// Поле 3x3x3. Клітинка: null, 'X' або 'O'.
-const SIZE = 3;
+// Поле 4x4x4. Клітинка: null, 'X' або 'O'.
+const SIZE = 4;
 const CELLS = SIZE * SIZE * SIZE;
 
 class Board3D {
@@ -30,13 +30,6 @@ class Board3D {
     if (this.cells[i] !== null) throw new Error('cell occupied');
     this.cells[i] = symbol;
     this.filled += 1;
-  }
-
-  clear(x, y, z) {
-    const i = Board3D.index(x, y, z);
-    if (this.cells[i] === null) throw new Error('cell already empty');
-    this.cells[i] = null;
-    this.filled -= 1;
   }
 
   isFull() {

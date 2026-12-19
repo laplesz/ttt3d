@@ -50,7 +50,11 @@ const definition = {
           matchId: { type: 'string', format: 'uuid' },
           endedAt: { type: 'string', format: 'date-time' },
           symbol: { type: 'string', enum: ['X', 'O'] },
-          mode: { type: 'string', enum: ['pieces3', 'classic'] },
+          mode: {
+            type: 'string',
+            enum: ['cube4', 'pieces3', 'classic'],
+            description: 'cube4 — поточна гра 4x4x4; решта — старі партії на полі 3x3x3',
+          },
           opponent: { type: 'string', example: 'Тарас' },
           result: { type: 'string', enum: ['win', 'loss', 'draw'] },
           moves: { type: 'integer', example: 9 },

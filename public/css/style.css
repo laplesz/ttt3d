@@ -281,57 +281,6 @@ a:focus-visible {
 .join {
   margin-top: 20px;
 }
-.modes {
-  border: 0;
-  padding: 0;
-  margin: 0 0 16px;
-}
-.modes legend {
-  font-weight: 500;
-  margin-bottom: 6px;
-  padding: 0;
-}
-.mode {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  align-items: baseline;
-  padding: 8px 10px;
-  margin-bottom: 6px;
-  border: 2px solid transparent;
-  cursor: pointer;
-}
-.mode:has(input:checked) {
-  border-color: var(--ink);
-  background: #fff;
-  border-radius: 3px 8px 4px 10px / 9px 4px 8px 3px;
-}
-.mode:has(input:focus-visible) {
-  outline: 3px solid var(--blue);
-  outline-offset: 2px;
-}
-.mode input {
-  accent-color: var(--ink);
-  margin: 0;
-}
-.mode-title {
-  font-weight: 600;
-}
-.mode-rank {
-  font-weight: 400;
-  font-size: 13px;
-  color: var(--blue);
-  margin-left: 6px;
-}
-.mode-desc {
-  grid-column: 2;
-  font-size: 14px;
-  color: var(--ink-soft);
-}
-.wait-mode {
-  color: var(--ink-soft);
-  margin-top: -4px;
-}
 .stats {
   display: flex;
   gap: 24px;
@@ -512,13 +461,14 @@ a:focus-visible {
 }
 
 .layers {
+  --cell: 30px;
   position: absolute;
   right: 20px;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   background: rgba(251, 251, 246, 0.9);
   padding: 12px 14px;
   border: 1px solid var(--grid);
@@ -529,14 +479,19 @@ a:focus-visible {
   color: var(--ink-soft);
   max-width: 18ch;
 }
+.layers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .layer-name {
   font-size: 13px;
   color: var(--ink-soft);
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, 36px);
-  grid-template-rows: repeat(3, 36px);
+  grid-template-columns: repeat(var(--n, 4), var(--cell));
+  grid-template-rows: repeat(var(--n, 4), var(--cell));
   border: 2px solid var(--ink);
   width: max-content;
 }
@@ -544,7 +499,7 @@ a:focus-visible {
   border: 1px solid var(--grid);
   background: transparent;
   font-family: var(--display);
-  font-size: 26px;
+  font-size: calc(var(--cell) * 0.7);
   line-height: 1;
   padding: 0;
   cursor: pointer;
@@ -564,10 +519,6 @@ a:focus-visible {
 }
 .cellbtn.last {
   background: rgba(232, 163, 163, 0.25);
-}
-.cellbtn.fading {
-  opacity: 0.35;
-  text-decoration: line-through;
 }
 .cellbtn.win {
   background: #fff3b0;
@@ -649,20 +600,25 @@ a:focus-visible {
     font-size: 22px;
   }
   .layers {
+    --cell: 17px;
     top: auto;
     bottom: 56px;
     right: 8px;
+    left: 8px;
     transform: none;
-    flex-direction: row;
     padding: 8px;
     gap: 8px;
+  }
+  .layers-list {
+    flex-direction: row;
+    justify-content: space-between;
   }
   .layers-hint {
     display: none;
   }
   .grid {
-    grid-template-columns: repeat(3, 28px);
-    grid-template-rows: repeat(3, 28px);
+    grid-template-columns: repeat(var(--n, 4), var(--cell));
+    grid-template-rows: repeat(var(--n, 4), var(--cell));
   }
   .cellbtn {
     font-size: 20px;

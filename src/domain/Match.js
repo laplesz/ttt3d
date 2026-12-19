@@ -25,18 +25,10 @@ class Match {
     this.status = MatchStatus.Waiting;
     this.createdAt = createdAt;
     this.endedAt = null;
-    this.rules = {
-      mode: rules.id ?? rules.mode ?? 'pieces3',
-      maxPieces: rules.maxPieces ?? 3,
-      moveLimit: rules.moveLimit ?? 60,
-      ranked: rules.ranked ?? true,
-      turnTimeMs: rules.turnTimeMs ?? 0,
-    };
+    this.rules = { turnTimeMs: rules.turnTimeMs ?? 0 };
     this.turnDeadline = null;
     this.board = new Board3D();
     this.moves = [];
-    // фігури на полі, спочатку найстаріша
-    this.pieces = { X: [], O: [] };
     this.players = [];
     this.turn = 'X';
     this.winnerId = null;
@@ -84,29 +76,12 @@ class Match {
     return this.players.find((p) => p.symbol === this.turn) || null;
   }
 
-  // якщо фігур стало більше за ліміт, найстаріша зникає
   applyMove(playerId, x, y, z) {
     const p = this.getPlayer(playerId);
     this.board.set(x, y, z, p.symbol);
-    const mine = this.pieces[p.symbol];
-    mine.push([x, y, z]);
-    let removed = null;
-    if (this.rules.maxPieces > 0 && mine.length > this.rules.maxPieces) {
-      removed = mine.shift();
-      this.board.clear(...removed);
-    }
-    const move = { playerId, x, y, z, symbol: p.symbol, removed, at: new Date() };
+    const move = { playerId, x, y, z, symbol: p.symbol, at: new Date() };
     this.moves.push(move);
     return move;
-  }
-
-  nextToVanish(symbol) {
-    const mine = this.pieces[symbol];
-    return this.rules.maxPieces > 0 && mine.length >= this.rules.maxPieces ? mine[0] : null;
-  }
-
-  moveLimitReached() {
-    return this.rules.moveLimit > 0 && this.moves.length >= this.rules.moveLimit;
   }
 
   passTurn() {
@@ -139,6 +114,7 @@ class Match {
       matchId: this.id,
       code: this.code,
       status: this.status,
+      size: Board3D.SIZE,
       board: this.board.toArray(),
       turn: this.turn,
       yourSymbol: me ? me.symbol : null,
@@ -156,10 +132,7 @@ class Match {
         connected: p.connected,
       })),
       moveCount: this.moves.length,
-      rules: { ...this.rules },
-      pieces: { X: this.pieces.X.map((c) => [...c]), O: this.pieces.O.map((c) => [...c]) },
-      nextToVanish: { X: this.nextToVanish('X'), O: this.nextToVanish('O') },
-      lastMove: last ? { x: last.x, y: last.y, z: last.z, symbol: last.symbol, removed: last.removed } : null,
+      lastMove: last ? { x: last.x, y: last.y, z: last.z, symbol: last.symbol } : null,
       winnerId: this.winnerId,
       winningLine: this.winningLine,
       endReason: this.endReason,

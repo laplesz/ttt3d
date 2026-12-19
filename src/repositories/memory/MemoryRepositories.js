@@ -130,7 +130,7 @@ class MemoryMatchRepository {
     this.s = store;
   }
 
-  async createWaiting(mode = 'pieces3') {
+  async createWaiting(mode = 'cube4') {
     const m = { id: randomUUID(), status: 'Waiting', mode, winnerId: null, createdAt: new Date(), endedAt: null };
     this.s.matches.set(m.id, m);
     return { id: m.id, createdAt: m.createdAt };

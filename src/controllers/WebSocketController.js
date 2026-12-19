@@ -137,13 +137,13 @@ class WebSocketController {
     let result;
     switch (msg.type) {
       case 'queue:join':
-        result = await this.matchmaking.joinQueue(player, msg.mode);
+        result = await this.matchmaking.joinQueue(player);
         break;
       case 'queue:leave':
         result = this.matchmaking.leaveQueue(playerId);
         break;
       case 'room:create':
-        result = await this.matchmaking.createRoom(player, msg.mode);
+        result = await this.matchmaking.createRoom(player);
         break;
       case 'room:join':
         result = await this.matchmaking.joinRoom(player, msg.code);

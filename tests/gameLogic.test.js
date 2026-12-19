@@ -6,8 +6,9 @@ const { Board3D } = require('../src/domain/Board3D');
 const { ErrorCodes } = require('../src/common/ServiceResult');
 const Elo = require('../src/logic/Elo');
 
-test('T1. Існує рівно 49 виграшних ліній, усі різні й по 3 клітинки', () => {
-  assert.equal(WINNING_LINES.length, 49);
+test('T1. Поле 4x4x4: рівно 76 виграшних ліній, усі різні й по 4 клітинки', () => {
+  assert.equal(Board3D.SIZE, 4);
+  assert.equal(WINNING_LINES.length, 76);
   const keys = new Set(
     WINNING_LINES.map((l) =>
       l
@@ -16,93 +17,74 @@ test('T1. Існує рівно 49 виграшних ліній, усі різ�
         .join(),
     ),
   );
-  assert.equal(keys.size, 49);
-  for (const line of WINNING_LINES) assert.equal(line.length, 3);
+  assert.equal(keys.size, 76);
+  for (const line of WINNING_LINES) assert.equal(line.length, 4);
 });
 
-test('T2. Розподіл ліній: 27 осьових, 18 площинних діагоналей, 4 просторові діагоналі', () => {
-  const kind = (line) => {
-    const [a, , c] = line;
-    return [0, 1, 2].filter((k) => a[k] !== c[k]).length; // скільки координат змінюється
-  };
+test('T2. Розподіл ліній: 48 осьових, 24 діагоналі в шарах, 4 просторові діагоналі', () => {
+  const kind = (line) => [0, 1, 2].filter((k) => line[0][k] !== line[3][k]).length; // скільки координат змінюється
   const counts = { 1: 0, 2: 0, 3: 0 };
   for (const l of WINNING_LINES) counts[kind(l)] += 1;
-  assert.deepEqual(counts, { 1: 27, 2: 18, 3: 4 });
+  assert.deepEqual(counts, { 1: 48, 2: 24, 3: 4 });
 });
 
-test('T3. Через центр куба проходить 13 ліній, через кут — 7', () => {
+test('T3. Через кути й 8 внутрішніх клітинок проходить по 7 ліній, через решту — по 4', () => {
   const through = (x, y, z) =>
     WINNING_LINES.filter((l) => l.some((c) => c[0] === x && c[1] === y && c[2] === z)).length;
-  assert.equal(through(1, 1, 1), 13);
   assert.equal(through(0, 0, 0), 7);
+  assert.equal(through(1, 1, 1), 7);
+  assert.equal(through(1, 0, 0), 4);
+  assert.equal(through(1, 1, 0), 4);
 });
 
 test('T4. Некоректні координати відхиляються (BAD_COORDS)', () => {
-  const logic = new GameLogic();
   const b = new Board3D();
   for (const [x, y, z] of [
-    [3, 0, 0],
+    [4, 0, 0],
     [-1, 0, 0],
     [0, 0, 1.5],
     ['1', 0, 0],
     [null, 0, 0],
     [undefined, 1, 1],
   ]) {
-    const r = logic.validateMove(b, x, y, z);
+    const r = GameLogic.validateMove(b, x, y, z);
     assert.equal(r.success, false);
     assert.equal(r.code, ErrorCodes.BAD_COORDS);
   }
+  assert.equal(GameLogic.validateMove(b, 3, 3, 3).success, true);
 });
 
 test('T5. Хід у зайняту клітинку відхиляється (CELL_OCCUPIED)', () => {
-  const logic = new GameLogic();
   const b = new Board3D();
   b.set(0, 0, 0, 'X');
-  const r = logic.validateMove(b, 0, 0, 0);
-  assert.equal(r.code, ErrorCodes.CELL_OCCUPIED);
+  assert.equal(GameLogic.validateMove(b, 0, 0, 0).code, ErrorCodes.CELL_OCCUPIED);
 });
 
-test('T6. Перший хід у центр заборонено, якщо правило увімкнене', () => {
-  const b = new Board3D();
-  assert.equal(
-    new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).code,
-    ErrorCodes.CENTER_FORBIDDEN,
-  );
-  assert.equal(new GameLogic({ forbidCenterFirstMove: false }).validateMove(b, 1, 1, 1).success, true);
-  b.set(0, 0, 0, 'X');
-  assert.equal(
-    new GameLogic({ forbidCenterFirstMove: true }).validateMove(b, 1, 1, 1).success,
-    true,
-    'після першого ходу центр доступний',
-  );
-});
-
-test('T7. Виграш визначається для кожної з 49 ліній', () => {
+test('T7. Виграш визначається для кожної з 76 ліній, з будь-якої клітинки лінії', () => {
   for (const line of WINNING_LINES) {
-    const b = new Board3D();
-    for (const c of line) b.set(...c, 'O');
-    const found = GameLogic.findWinningLine(b, ...line[1]);
-    assert.ok(found, `лінія ${JSON.stringify(line)} не знайдена`);
+    for (const last of line) {
+      const b = new Board3D();
+      for (const c of line) b.set(...c, 'O');
+      assert.ok(GameLogic.findWinningLine(b, ...last), `лінія ${JSON.stringify(line)} не знайдена`);
+    }
   }
 });
 
-test('T8. Два символи в лінії або змішана лінія — не виграш', () => {
+test('T8. Три в ряд — ще не виграш; змішана лінія — теж ні', () => {
   const b = new Board3D();
   b.set(0, 0, 0, 'X');
   b.set(1, 0, 0, 'X');
-  b.set(2, 0, 0, 'O');
-  assert.equal(GameLogic.findWinningLine(b, 1, 0, 0), null);
-  const b2 = new Board3D();
-  b2.set(0, 0, 0, 'X');
-  b2.set(1, 1, 1, 'X');
-  assert.equal(GameLogic.findWinningLine(b2, 1, 1, 1), null);
+  b.set(2, 0, 0, 'X');
+  assert.equal(GameLogic.findWinningLine(b, 2, 0, 0), null);
+  b.set(3, 0, 0, 'O');
+  assert.equal(GameLogic.findWinningLine(b, 3, 0, 0), null);
 });
 
-test('T9. Нічия — коли заповнено всі 27 клітинок', () => {
+test('T9. Нічия — коли заповнено всі 64 клітинки', () => {
   const b = new Board3D();
   assert.equal(GameLogic.isDraw(b), false);
-  for (let i = 0; i < 27; i++) b.cells[i] = i % 2 ? 'X' : 'O';
-  b.filled = 27;
+  for (let i = 0; i < 64; i++) b.cells[i] = i % 2 ? 'X' : 'O';
+  b.filled = 64;
   assert.equal(GameLogic.isDraw(b), true);
 });
 

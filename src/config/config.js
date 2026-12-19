@@ -40,12 +40,8 @@ function load(env = process.env) {
     // скільки чекати відповіді від Google і Brevo
     externalTimeoutMs: int(env.EXTERNAL_TIMEOUT_MS, 10000),
     reconnectGraceMs: int(env.RECONNECT_GRACE_MS, 15000),
-    // не вмикати: з цим правилом другий гравець завжди виграє (перевірено перебором)
-    forbidCenterFirstMove: bool(env.FORBID_CENTER_FIRST_MOVE, false),
-    maxPieces: int(env.MAX_PIECES, 3),
-    moveLimit: int(env.MOVE_LIMIT, 60),
     eloK: int(env.ELO_K, 32),
-    turnTimeMs: int(env.TURN_TIME_MS, 30000),
+    turnTimeMs: int(env.TURN_TIME_MS, 45000),
     secureCookies: bool(env.SECURE_COOKIES, (env.PUBLIC_URL || '').startsWith('https://')),
   };
 }

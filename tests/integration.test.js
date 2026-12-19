@@ -125,16 +125,18 @@ function scenarios(label, env) {
 
       const moves = [
         [ca, 0, 0, 0],
-        [cb, 0, 2, 2],
+        [cb, 0, 3, 3],
         [ca, 1, 0, 0],
-        [cb, 1, 2, 2],
+        [cb, 1, 3, 3],
+        [ca, 2, 0, 0],
+        [cb, 2, 3, 3],
       ];
       for (const [c, x, y, z] of moves) {
         c.send('move', { x, y, z });
         await ca.wait('match:state');
         await cb.wait('match:state');
       }
-      ca.send('move', { x: 2, y: 0, z: 0 });
+      ca.send('move', { x: 3, y: 0, z: 0 });
       const endA = await ca.wait('match:end');
       const endB = await cb.wait('match:end');
       assert.equal(endA.winnerId, a.player.id);
@@ -145,7 +147,7 @@ function scenarios(label, env) {
       assert.equal(me.player.rating, 1016);
       const hist = await (await fetch(`${base}/api/me/history`, { headers: { Cookie: b.cookie } })).json();
       assert.equal(hist.history[0].result, 'loss');
-      assert.equal(hist.history[0].moves, 5);
+      assert.equal(hist.history[0].moves, 7);
       const lb = await (await fetch(`${base}/api/leaderboard`, { headers: { Cookie: b.cookie } })).json();
       assert.ok(lb.leaderboard.some((p) => p.id === a.player.id && p.rating === 1016));
       ca.close();
@@ -334,8 +336,6 @@ function scenarios(label, env) {
       assert.equal((await c.wait('error')).code, 'BAD_REQUEST');
       c.send('move', { x: 0, y: 0, z: 0 });
       assert.equal((await c.wait('move:rejected')).code, 'NOT_IN_MATCH');
-      c.send('queue:join', { mode: 'no-such-mode' });
-      assert.equal((await c.wait('error')).code, 'UNKNOWN_MODE');
       const health = await (await fetch(`${base}/healthz`)).json();
       assert.equal(health.status, 'ok');
       c.close();

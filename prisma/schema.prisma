@@ -13,9 +13,11 @@ enum MatchStatus {
   Canceled
 }
 
+// cube4 — поточна гра 4x4x4; pieces3 і classic — старі партії на полі 3x3x3
 enum GameMode {
   pieces3
   classic
+  cube4
 }
 
 enum Symbol {
@@ -50,7 +52,7 @@ model Player {
 model Match {
   id        String      @id @default(uuid()) @db.Uuid
   status    MatchStatus @default(Waiting)
-  mode      GameMode    @default(pieces3)
+  mode      GameMode    @default(cube4)
   winnerId  String?     @db.Uuid
   createdAt DateTime    @default(now())
   endedAt   DateTime?
