@@ -14,16 +14,18 @@ class ConsoleMailer {
 }
 
 class BrevoMailer {
-  constructor({ apiKey, from, fromName, fetchImpl = globalThis.fetch }) {
+  constructor({ apiKey, from, fromName, fetchImpl = globalThis.fetch, timeoutMs = 10000 }) {
     this.apiKey = apiKey;
     this.from = from;
     this.fromName = fromName;
     this.fetch = fetchImpl;
+    this.timeoutMs = timeoutMs;
   }
 
   async send({ to, subject, text, html }) {
     const res = await this.fetch(BREVO_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(this.timeoutMs),
       headers: { 'api-key': this.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         sender: { email: this.from, name: this.fromName },
@@ -45,6 +47,7 @@ function createMailer(config, { logger, fetchImpl } = {}) {
       from: config.mail.from,
       fromName: config.mail.fromName,
       fetchImpl,
+      timeoutMs: config.externalTimeoutMs,
     });
   }
   return new ConsoleMailer(logger);

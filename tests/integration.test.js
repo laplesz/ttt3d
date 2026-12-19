@@ -585,3 +585,25 @@ test('T58. Лист через Brevo: правильний запит до API',
   assert.deepEqual(body.to, [{ email: 'a@b.com' }]);
   assert.equal(body.sender.email, 'game@ex.com');
 });
+
+test('T59. Google не відповідає: замість вічного завантаження — помилка через таймаут', async () => {
+  const hangingFetch = (url, opts) =>
+    new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason)));
+  const { ctx, base } = await start(
+    { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'sec', EXTERNAL_TIMEOUT_MS: '150' },
+    { fetchImpl: hangingFetch },
+  );
+  try {
+    const r1 = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+    const state = new URL(r1.headers.get('location')).searchParams.get('state');
+    const t0 = Date.now();
+    const r2 = await fetch(`${base}/auth/google/callback?code=c&state=${state}`, {
+      redirect: 'manual',
+      headers: { Cookie: r1.headers.get('set-cookie').split(';')[0] },
+    });
+    assert.match(r2.headers.get('location'), /error=google_unreachable/);
+    assert.ok(Date.now() - t0 < 2000, 'відповідь швидко, а не вічно');
+  } finally {
+    await ctx.close();
+  }
+});

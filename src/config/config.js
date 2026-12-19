@@ -37,6 +37,8 @@ function load(env = process.env) {
     authRateLimit: int(env.AUTH_RATE_LIMIT, 20),
     // за проксі (Render, nginx) справжній IP клієнта береться із заголовка X-Forwarded-For
     trustProxy: bool(env.TRUST_PROXY, false),
+    // скільки чекати відповіді від Google і Brevo
+    externalTimeoutMs: int(env.EXTERNAL_TIMEOUT_MS, 10000),
     reconnectGraceMs: int(env.RECONNECT_GRACE_MS, 15000),
     // не вмикати: з цим правилом другий гравець завжди виграє (перевірено перебором)
     forbidCenterFirstMove: bool(env.FORBID_CENTER_FIRST_MOVE, false),

@@ -352,8 +352,11 @@ class AuthController {
         this.issueSession(res, player);
         return res.redirect('/');
       } catch (err) {
-        this.log.error?.('Google OAuth error:', err.message);
-        return res.redirect('/?error=oauth_failed');
+        // мережеві помилки fetch ховають справжню причину в err.cause (ETIMEDOUT, ENOTFOUND...)
+        const reason = err.name === 'TimeoutError' ? 'немає відповіді' : err.cause?.code || err.message;
+        this.log.error?.(`Google OAuth error: ${reason}`);
+        const unreachable = err.name === 'TimeoutError' || err.cause?.code;
+        return res.redirect(`/?error=${unreachable ? 'google_unreachable' : 'oauth_failed'}`);
       }
     });
 
@@ -429,9 +432,12 @@ class AuthController {
     });
   }
 
+  // без обмеження часу сторінка входу «вантажилась би вічно», якщо Google не відповідає
   async fetchGoogleProfile(code) {
+    const timeout = () => AbortSignal.timeout(this.config.externalTimeoutMs);
     const tokenRes = await this.fetch(GOOGLE_TOKEN_URL, {
       method: 'POST',
+      signal: timeout(),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
@@ -443,7 +449,10 @@ class AuthController {
     });
     if (!tokenRes.ok) throw new Error(`token endpoint ${tokenRes.status}`);
     const { access_token: accessToken } = await tokenRes.json();
-    const infoRes = await this.fetch(GOOGLE_USERINFO_URL, { headers: { Authorization: `Bearer ${accessToken}` } });
+    const infoRes = await this.fetch(GOOGLE_USERINFO_URL, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: timeout(),
+    });
     if (!infoRes.ok) throw new Error(`userinfo endpoint ${infoRes.status}`);
     const profile = await infoRes.json();
     if (!profile.sub) throw new Error('profile without sub');
